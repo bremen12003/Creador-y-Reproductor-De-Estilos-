@@ -170,9 +170,26 @@ public class NAMixer {
 
   private void startVoice(float[][] s, Strip st, int vid, float gain, float rel, int wait) {
     Voice v = pickVoice();
-    v.l = s[0]; v.r = s[1]; v.len = s[0].length; v.pos = 0; v.gain = gain;
+    v.l = s[0]; v.r = s[1]; v.len = s[0].length; v.pos = 0; v.gain = gain; v.pitched = false;
     v.limit = (rel > 0 && rel < 0.99f) ? Math.max(1, (int) (v.len * rel)) : v.len;
     v.wait = wait;
+    v.fadeLeft = -1; v.vid = vid; v.strip = st; v.active = true; v.order = ++vRound;
+  }
+
+  /** Nota con tono: rate = velocidad de lectura, dur = segundos que se sostiene, ls/le = loop en segundos (0 = sin loop). */
+  private void startPitched(float[][] s, Strip st, int vid, float gain, double rate, double durSec, double lsSec, double leSec, int wait) {
+    Voice v = pickVoice();
+    v.l = s[0]; v.r = s[1]; v.len = s[0].length; v.pos = 0; v.gain = gain; v.pitched = true;
+    v.fpos = 0; v.rate = rate;
+    v.ls = 0; v.le = 0;
+    if (leSec > lsSec && leSec > 0) {
+      int a = (int) Math.round(lsSec * sr), b = (int) Math.round(leSec * sr);
+      if (b > v.len) b = v.len;
+      if (b - a > 8) { v.ls = Math.max(0, a); v.le = b; }
+    }
+    v.hold = Math.max(1, (int) Math.round(durSec * sr));
+    v.relFrames = Math.max(8, (int) (sr * 0.10));
+    v.limit = v.len; v.wait = wait;
     v.fadeLeft = -1; v.vid = vid; v.strip = st; v.active = true; v.order = ++vRound;
   }
 
@@ -212,6 +229,27 @@ public class NAMixer {
       int i = 0;
       if (v.wait > 0) { int sk = Math.min(v.wait, frames); v.wait -= sk; i = sk; }
       for (; i < frames; i++) {
+        if (v.pitched) {
+          if (v.hold == 0 && v.fadeLeft < 0) { v.fadeLeft = v.relFrames; v.fadeLen = v.relFrames; }
+          if (v.hold > 0) v.hold--;
+          int i0 = (int) v.fpos;
+          if (i0 >= v.len - 1 && v.le == 0) { v.active = false; break; }
+          float fr = (float) (v.fpos - i0);
+          int i1 = i0 + 1;
+          if (v.le > 0 && i1 >= v.le) i1 = v.ls + (i1 - v.le);
+          if (i1 >= v.len) i1 = v.len - 1;
+          float sl = v.l[i0] + (v.l[i1] - v.l[i0]) * fr, sr2 = v.r[i0] + (v.r[i1] - v.r[i0]) * fr;
+          float gp = v.gain;
+          if (v.fadeLeft >= 0) {
+            if (v.fadeLeft == 0) { v.active = false; break; }
+            gp *= (float) v.fadeLeft / v.fadeLen;
+            v.fadeLeft--;
+          }
+          st.dryL[i] += sl * gp; st.dryR[i] += sr2 * gp;
+          v.fpos += v.rate;
+          if (v.le > 0 && v.fpos >= v.le) v.fpos -= (v.le - v.ls);
+          continue;
+        }
         if (v.pos >= v.limit || v.pos >= v.len) { v.active = false; break; }
         float g = v.gain;
         int fl = Math.max(8, (int) (sr * 0.002));
@@ -265,12 +303,12 @@ public class NAMixer {
   // Un patron en bucle: eventos (tiempo, tipo, sample, tecla, volumen). El reloj es el contador de cuadros
   // del audio, no el del navegador, asi que no se descuadra.
   private int[] sqF = new int[0], sqKind = new int[0], sqS = new int[0], sqKey = new int[0];
-  private float[] sqV = new float[0];
+  private float[] sqV = new float[0], sqRate = new float[0], sqDur = new float[0], sqLs = new float[0], sqLe = new float[0];
   private int sqLen = 0, sqPos = 0, sqIdx = 0, sqWait = 0;
   private boolean sqRun = false;
   private int sqCountLeft = 0, sqCountTotal = 0, sqBeatFrames = 1, sqBeatPos = 0;
 
-  /** e = [tiempoSeg, tipo(0 muestra,1 clic,2 clic acento), sample, tecla, volumen] repetido. */
+  /** e = [tiempoSeg, tipo(0 golpe,1 clic,2 clic acento,3 nota con tono), sample, tecla, volumen, rate, durSeg, loopIniSeg, loopFinSeg] repetido. */
   public void seqLoad(double lenSec, float[] e) {
     Cmd c = new Cmd(); c.type = 20; c.rate = lenSec; c.params = e; queue.add(c);
   }
@@ -283,22 +321,25 @@ public class NAMixer {
 
   private void applySeq(Cmd c, long blockNs) {
     if (c.type == 20) {
-      int n = c.params == null ? 0 : c.params.length / 5;
+      final int ST = 9;
+      int n = c.params == null ? 0 : c.params.length / ST;
       Integer[] ord = new Integer[n];
       int[] f = new int[n];
-      for (int i = 0; i < n; i++) { ord[i] = i; f[i] = (int) Math.round(c.params[i * 5] * sr); }
+      for (int i = 0; i < n; i++) { ord[i] = i; f[i] = (int) Math.round(c.params[i * ST] * sr); }
       final int[] ff = f;
       java.util.Arrays.sort(ord, new java.util.Comparator<Integer>() {
         public int compare(Integer a, Integer b) { return ff[a] != ff[b] ? (ff[a] < ff[b] ? -1 : 1) : (a < b ? -1 : 1); }
       });
-      int[] nF = new int[n], nK = new int[n], nS = new int[n], nKey = new int[n]; float[] nV = new float[n];
+      int[] nF = new int[n], nK = new int[n], nS = new int[n], nKey = new int[n];
+      float[] nV = new float[n], nR = new float[n], nD = new float[n], nLs = new float[n], nLe = new float[n];
       for (int i = 0; i < n; i++) {
-        int o = ord[i];
-        nF[i] = f[o]; nK[i] = (int) c.params[o * 5 + 1]; nS[i] = (int) c.params[o * 5 + 2];
-        nKey[i] = (int) c.params[o * 5 + 3]; nV[i] = c.params[o * 5 + 4];
+        int o = ord[i], b = o * ST;
+        nF[i] = f[o]; nK[i] = (int) c.params[b + 1]; nS[i] = (int) c.params[b + 2];
+        nKey[i] = (int) c.params[b + 3]; nV[i] = c.params[b + 4];
+        nR[i] = c.params[b + 5]; nD[i] = c.params[b + 6]; nLs[i] = c.params[b + 7]; nLe[i] = c.params[b + 8];
       }
       int len = Math.max(1, (int) Math.round(c.rate * sr));
-      sqF = nF; sqKind = nK; sqS = nS; sqKey = nKey; sqV = nV; sqLen = len;
+      sqF = nF; sqKind = nK; sqS = nS; sqKey = nKey; sqV = nV; sqRate = nR; sqDur = nD; sqLs = nLs; sqLe = nLe; sqLen = len;
       if (sqPos >= len) sqPos = 0;
       int i = 0; while (i < n && sqF[i] < sqPos) i++;
       sqIdx = i;
@@ -314,7 +355,14 @@ public class NAMixer {
   }
 
   private void seqFire(int i, int wait) {
-    if (sqKind[i] == 0) {
+    if (sqKind[i] == 3) {
+      float[][] s = samples.get(sqS[i]);
+      if (s == null) return;
+      int key = 128 + (sqKey[i] & 127);
+      Strip st = strips[key];
+      if (st == null) { st = new Strip(sr); strips[key] = st; st.setParams(1f, 0f, 0f, 0f, 0f); }
+      startPitched(s, st, 100000 + sqKey[i], sqV[i], sqRate[i], sqDur[i], sqLs[i], sqLe[i], wait);
+    } else if (sqKind[i] == 0) {
       float[][] s = samples.get(sqS[i]);
       if (s == null) return;
       int key = 128 + (sqKey[i] & 127);
@@ -353,6 +401,7 @@ public class NAMixer {
   // ---------------- clases internas ----------------
   static final class Voice {
     float[] l, r; int len, pos, limit, wait, fadeLeft = -1, fadeLen, vid, order; boolean active; Strip strip; float gain = 1f;
+    boolean pitched; double fpos, rate = 1.0; int ls, le, hold, relFrames;
   }
 
   static final class Click { boolean active; int wait; long t; double phase, freq, amp; }
