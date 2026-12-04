@@ -180,6 +180,36 @@ public class NativeAudioPlugin extends Plugin {
     if (eng != null) eng.mixer.tagCmd(call.getInt("type", 15), call.getInt("tag", 0));
   }
 
+  /** Patron del secuenciador. len = segundos del bucle; e = [tiempoSeg, tipo, sample, tecla, vol] repetido. */
+  @PluginMethod(returnType = PluginMethod.RETURN_NONE)
+  public void seqLoad(PluginCall call) {
+    if (eng == null) return;
+    org.json.JSONArray a = call.getArray("e");
+    int n = a == null ? 0 : a.length();
+    float[] e = new float[n];
+    for (int i = 0; i < n; i++) e[i] = (float) a.optDouble(i, 0);
+    eng.mixer.seqLoad(call.getDouble("len", 1.0), e);
+  }
+
+  @PluginMethod(returnType = PluginMethod.RETURN_NONE)
+  public void seqStart(PluginCall call) {
+    if (eng == null) return;
+    eng.mixer.seqStart(call.getDouble("delay", 0.05), call.getInt("count", 0), call.getDouble("beat", 0.5));
+  }
+
+  @PluginMethod(returnType = PluginMethod.RETURN_NONE)
+  public void seqStop(PluginCall call) {
+    if (eng != null) eng.mixer.seqStop();
+  }
+
+  @PluginMethod
+  public void seqInfo(PluginCall call) {
+    JSObject o = new JSObject();
+    o.put("run", eng != null && eng.mixer.seqRunning());
+    o.put("pos", eng == null ? 0 : eng.mixer.seqPosFrames());
+    call.resolve(o);
+  }
+
   @PluginMethod(returnType = PluginMethod.RETURN_NONE)
   public void stopAll(PluginCall call) {
     if (eng != null) eng.mixer.stopAll();

@@ -143,26 +143,16 @@ public class NAMixer {
       else if (c.type == 15) { samp.stopAll(); synth.allOff(); }
       return;
     }
+    if (c.type >= 20 && c.type <= 22) { applySeq(c, blockNs); return; }
     if (c.type == 1) {
       float[][] s = samples.get(c.sample);
       if (s == null) return;
       Strip st = strips[c.key];
       if (st == null) { st = new Strip(sr); strips[c.key] = st; }
       st.setParams(c.vol, c.eqL, c.eqM, c.eqH, c.rv);
-      Voice v = pickVoice();
-      v.l = s[0]; v.r = s[1]; v.len = s[0].length; v.pos = 0;
-      v.limit = (c.rel > 0 && c.rel < 0.99f) ? Math.max(1, (int) (v.len * c.rel)) : v.len;
-      v.wait = waitFrames(c, blockNs);
-      v.fadeLeft = -1; v.vid = c.vid; v.strip = st; v.active = true; v.order = ++vRound;
+      startVoice(s, st, c.vid, 1f, c.rel, waitFrames(c, blockNs));
     } else if (c.type == 2) {
-      for (int i = 0; i < MAXC; i++) {
-        Click k = clicks[i];
-        if (!k.active) {
-          k.active = true; k.t = 0; k.phase = 0; k.freq = c.accent ? 1200.0 : 800.0;
-          k.amp = c.accent ? 0.5 : 0.25; k.wait = waitFrames(c, blockNs);
-          break;
-        }
-      }
+      startClick(c.accent, waitFrames(c, blockNs));
     } else if (c.type == 3) {
       int fl = Math.max(8, (int) (sr * 0.003));
       for (int i = 0; i < MAXV; i++) {
@@ -174,6 +164,25 @@ public class NAMixer {
       for (int i = 0; i < MAXV; i++) {
         Voice v = voices[i];
         if (v.active && v.fadeLeft < 0) { v.fadeLeft = fl; v.fadeLen = fl; }
+      }
+    }
+  }
+
+  private void startVoice(float[][] s, Strip st, int vid, float gain, float rel, int wait) {
+    Voice v = pickVoice();
+    v.l = s[0]; v.r = s[1]; v.len = s[0].length; v.pos = 0; v.gain = gain;
+    v.limit = (rel > 0 && rel < 0.99f) ? Math.max(1, (int) (v.len * rel)) : v.len;
+    v.wait = wait;
+    v.fadeLeft = -1; v.vid = vid; v.strip = st; v.active = true; v.order = ++vRound;
+  }
+
+  private void startClick(boolean accent, int wait) {
+    for (int i = 0; i < MAXC; i++) {
+      Click k = clicks[i];
+      if (!k.active) {
+        k.active = true; k.t = 0; k.phase = 0; k.freq = accent ? 1200.0 : 800.0;
+        k.amp = accent ? 0.5 : 0.25; k.wait = wait;
+        break;
       }
     }
   }
@@ -193,6 +202,7 @@ public class NAMixer {
 
   private void renderBlock(float[] out, int frames) {
     for (int i = 0; i < frames; i++) { mixL[i] = 0f; mixR[i] = 0f; }
+    seqBlock(frames);
     // voces -> tira de su pad
     for (int vi = 0; vi < MAXV; vi++) {
       Voice v = voices[vi];
@@ -203,7 +213,7 @@ public class NAMixer {
       if (v.wait > 0) { int sk = Math.min(v.wait, frames); v.wait -= sk; i = sk; }
       for (; i < frames; i++) {
         if (v.pos >= v.limit || v.pos >= v.len) { v.active = false; break; }
-        float g = 1f;
+        float g = v.gain;
         int fl = Math.max(8, (int) (sr * 0.002));
         int toEnd = v.limit - v.pos;
         if (v.limit < v.len && toEnd < fl) g = (float) toEnd / fl;
@@ -251,9 +261,98 @@ public class NAMixer {
     frameCounter += frames;
   }
 
+  // ================= SECUENCIADOR NATIVO (reloj exacto por cuadro de audio) =================
+  // Un patron en bucle: eventos (tiempo, tipo, sample, tecla, volumen). El reloj es el contador de cuadros
+  // del audio, no el del navegador, asi que no se descuadra.
+  private int[] sqF = new int[0], sqKind = new int[0], sqS = new int[0], sqKey = new int[0];
+  private float[] sqV = new float[0];
+  private int sqLen = 0, sqPos = 0, sqIdx = 0, sqWait = 0;
+  private boolean sqRun = false;
+  private int sqCountLeft = 0, sqCountTotal = 0, sqBeatFrames = 1, sqBeatPos = 0;
+
+  /** e = [tiempoSeg, tipo(0 muestra,1 clic,2 clic acento), sample, tecla, volumen] repetido. */
+  public void seqLoad(double lenSec, float[] e) {
+    Cmd c = new Cmd(); c.type = 20; c.rate = lenSec; c.params = e; queue.add(c);
+  }
+  public void seqStart(double delaySec, int countBeats, double beatSec) {
+    Cmd c = new Cmd(); c.type = 21; c.recvNs = System.nanoTime(); c.delaySec = delaySec; c.key = countBeats; c.ls = beatSec; queue.add(c);
+  }
+  public void seqStop() { Cmd c = new Cmd(); c.type = 22; queue.add(c); }
+  public boolean seqRunning() { return sqRun; }
+  public int seqPosFrames() { return sqPos; }
+
+  private void applySeq(Cmd c, long blockNs) {
+    if (c.type == 20) {
+      int n = c.params == null ? 0 : c.params.length / 5;
+      Integer[] ord = new Integer[n];
+      int[] f = new int[n];
+      for (int i = 0; i < n; i++) { ord[i] = i; f[i] = (int) Math.round(c.params[i * 5] * sr); }
+      final int[] ff = f;
+      java.util.Arrays.sort(ord, new java.util.Comparator<Integer>() {
+        public int compare(Integer a, Integer b) { return ff[a] != ff[b] ? (ff[a] < ff[b] ? -1 : 1) : (a < b ? -1 : 1); }
+      });
+      int[] nF = new int[n], nK = new int[n], nS = new int[n], nKey = new int[n]; float[] nV = new float[n];
+      for (int i = 0; i < n; i++) {
+        int o = ord[i];
+        nF[i] = f[o]; nK[i] = (int) c.params[o * 5 + 1]; nS[i] = (int) c.params[o * 5 + 2];
+        nKey[i] = (int) c.params[o * 5 + 3]; nV[i] = c.params[o * 5 + 4];
+      }
+      int len = Math.max(1, (int) Math.round(c.rate * sr));
+      sqF = nF; sqKind = nK; sqS = nS; sqKey = nKey; sqV = nV; sqLen = len;
+      if (sqPos >= len) sqPos = 0;
+      int i = 0; while (i < n && sqF[i] < sqPos) i++;
+      sqIdx = i;
+    } else if (c.type == 21) {
+      sqWait = waitFrames(c, blockNs);
+      sqPos = 0; sqIdx = 0; sqBeatPos = 0;
+      sqCountTotal = Math.max(0, c.key); sqCountLeft = sqCountTotal;
+      sqBeatFrames = Math.max(1, (int) Math.round(c.ls * sr));
+      sqRun = true;
+    } else if (c.type == 22) {
+      sqRun = false; sqCountLeft = 0;
+    }
+  }
+
+  private void seqFire(int i, int wait) {
+    if (sqKind[i] == 0) {
+      float[][] s = samples.get(sqS[i]);
+      if (s == null) return;
+      int key = 128 + (sqKey[i] & 127);
+      Strip st = strips[key];
+      if (st == null) { st = new Strip(sr); strips[key] = st; st.setParams(1f, 0f, 0f, 0f, 0f); }
+      startVoice(s, st, 100000 + sqKey[i], sqV[i], 1f, wait);
+    } else {
+      startClick(sqKind[i] == 2, wait);
+    }
+  }
+
+  private void seqBlock(int frames) {
+    if (!sqRun) return;
+    int off = 0;
+    if (sqWait > 0) { int sk = Math.min(sqWait, frames); sqWait -= sk; off = sk; }
+    int remain = frames - off;
+    while (remain > 0) {
+      if (sqCountLeft > 0) {
+        if (sqBeatPos == 0) startClick(sqCountLeft == sqCountTotal, off);
+        int n = Math.min(remain, sqBeatFrames - sqBeatPos);
+        sqBeatPos += n; off += n; remain -= n;
+        if (sqBeatPos >= sqBeatFrames) { sqBeatPos = 0; sqCountLeft--; }
+        continue;
+      }
+      if (sqLen <= 0) return;
+      int n = Math.min(remain, sqLen - sqPos);
+      while (sqIdx < sqF.length && sqF[sqIdx] < sqPos + n) {
+        if (sqF[sqIdx] >= sqPos) seqFire(sqIdx, off + (sqF[sqIdx] - sqPos));
+        sqIdx++;
+      }
+      sqPos += n; off += n; remain -= n;
+      if (sqPos >= sqLen) { sqPos = 0; sqIdx = 0; }
+    }
+  }
+
   // ---------------- clases internas ----------------
   static final class Voice {
-    float[] l, r; int len, pos, limit, wait, fadeLeft = -1, fadeLen, vid, order; boolean active; Strip strip;
+    float[] l, r; int len, pos, limit, wait, fadeLeft = -1, fadeLen, vid, order; boolean active; Strip strip; float gain = 1f;
   }
 
   static final class Click { boolean active; int wait; long t; double phase, freq, amp; }

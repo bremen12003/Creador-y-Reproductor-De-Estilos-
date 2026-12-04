@@ -15,8 +15,22 @@ input[type=file]{display:none}
 .w span{position:absolute;bottom:4px;left:0;right:0;text-align:center;font-size:10px;color:#556}
 #na-lat{position:fixed;left:6px;bottom:3px;font:11px monospace;color:#8f8;padding:3px 6px;background:rgba(0,0,0,.7);border-radius:4px;z-index:99}
 .t{color:#4fd8ff;font-weight:bold}
+.tabs{display:flex;gap:6px;margin-bottom:10px}.tabs button{flex:1;margin:0}.tabs button.on{background:#0aa3c9;border-color:#4fd8ff}
+.pads{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.pad{background:#1e2a47;border:1px solid #2d3d66;border-radius:10px;height:64px;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;touch-action:none;text-align:center;padding:2px}
+.pad small{color:#7f93c4;font-size:10px}.pad.on{background:#0aa3c9}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:4px 0}
+.row input[type=number]{width:70px;font-size:16px;padding:8px;background:#0b0f1a;color:#fff;border:1px solid #2d3d66;border-radius:8px}
+button.rec{background:#8a1b1b}button.rec.on{background:#e02424;border-color:#ff8a8a}
+.steps{margin-top:8px;overflow-x:auto;white-space:nowrap}
+.sr{display:flex;align-items:center;margin-bottom:2px}.sr b{width:74px;font-size:11px;color:#9fb0d8;flex:none}
+.c{display:inline-block;width:14px;height:16px;margin-right:1px;background:#1b2440;border-radius:2px}
+.c.b4{margin-left:3px}.c.e{background:#4fd8ff}.c.h{outline:1px solid #fff}
+
 </style></head><body>
-<h1>CREADOR DE ESTILOS · prueba del TRACK 11 (BAJO)</h1>
+<h1>CREADOR DE ESTILOS</h1>
+<div class="tabs"><button id="tb1">BAJO (track 11)</button><button id="tb2" class="on">BATERÍA</button></div>
+<div id="tabBajo" style="display:none">
 <div class="card">
 <label class="f">📂 Cargar SF2 de bajo<input type="file" id="fi" accept=".sf2,*/*"></label>
 <select id="ps" style="display:none"></select>
@@ -24,6 +38,21 @@ input[type=file]{display:none}
 <div class="card"><b>Teclado</b>
 <button id="od">Octava −</button><span class="t" id="ol">Oct 2</span><button id="ou">Octava +</button>
 <div id="kb"></div></div>
+</div>
+<div id="tabBat">
+<div class="card"><label class="f">📂 Cargar SF2 de batería<input type="file" id="fd" accept=".sf2,*/*"></label>
+<div id="dst" style="font-size:13px;color:#9fb0d8;margin-top:6px">Carga tu SF2 de batería.</div>
+<div class="pads" id="pads"></div>
+<button id="more" style="width:100%;display:none">Ver todos los golpes</button></div>
+<div class="card"><b>Grabar</b>
+<div class="row">Tempo <input type="number" id="bpm" value="104" min="40" max="240">
+Compases <select id="bars"><option>1</option><option>2</option><option selected>4</option></select>
+Cuantizar <select id="qz"><option value="48">1/8</option><option value="24" selected>1/16</option><option value="12">1/32</option><option value="1">libre</option></select></div>
+<div class="row"><label><input type="checkbox" id="metro" checked> Metrónomo</label> <label><input type="checkbox" id="cnt" checked> Cuenta de 4</label></div>
+<div class="row"><button id="pl">▶ PLAY</button><button id="rc" class="rec">⏺ GRABAR</button><button id="sp">■ STOP</button><button id="un">↩ Deshacer</button><button id="cl">🗑 Borrar todo</button></div>
+<div class="row">Ajuste de retraso <input type="number" id="adj" value="0" step="5"> ms <span id="pos" style="margin-left:8px;color:#4fd8ff"></span></div>
+<div class="steps" id="steps"></div></div>
+</div>
 <div id="na-lat">⏳ buscando motor nativo…</div>
 <script>
 /* ===== Motor nativo (copiado del Reproductor) ===== */
@@ -47,12 +76,13 @@ var NAX={on:false,info:null,mult:2,auto:true,ids:new WeakMap(),nid:1000,q:[],bus
  up:function(buf){if(!NAX.on||!buf||NAX.ids.has(buf))return;var r={id:++NAX.nid,ready:false};NAX.ids.set(buf,r);NAX.q.push([buf,r]);NAX.pump()},
  pump:async function(){if(NAX.busy)return;NAX.busy=true;
   while(NAX.q.length){var it=NAX.q.shift(),buf=it[0],rec=it[1],p=NAX.plug();if(!p)break;
-   try{var n=buf.length,l=buf.getChannelData(0),pcm=new Int16Array(n);
-    for(var i=0;i<n;i++){var a=l[i];a=a>1?1:(a<-1?-1:a);pcm[i]=a<0?a*32768:a*32767}
+   try{var ch=Math.min(2,buf.numberOfChannels),n=buf.length,l=buf.getChannelData(0),r=ch>1?buf.getChannelData(1):null,pcm=new Int16Array(n*ch);
+    for(var i=0;i<n;i++){var a=l[i];a=a>1?1:(a<-1?-1:a);pcm[i*ch]=a<0?a*32768:a*32767;
+     if(r){var b=r[i];b=b>1?1:(b<-1?-1:b);pcm[i*ch+1]=b<0?b*32768:b*32767}}
     var bytes=new Uint8Array(pcm.buffer);
-    await p.sampleBegin({id:rec.id,sr:buf.sampleRate,ch:1,frames:n});
+    await p.sampleBegin({id:rec.id,sr:buf.sampleRate,ch:ch,frames:n});
     for(var o=0;o<bytes.length;o+=196608)await p.sampleChunk({id:rec.id,data:b64(bytes.subarray(o,Math.min(o+196608,bytes.length)))});
-    await p.sampleEnd({id:rec.id});rec.ready=true;NAX.frames+=n;NAX.onUp&&NAX.onUp()
+    await p.sampleEnd({id:rec.id});rec.ready=true;NAX.frames+=n;try{NAX.onUp&&NAX.onUp()}catch(x){}
    }catch(e){console.warn('subida',e);NAX.ids.delete(buf)}
    await new Promise(function(r){setTimeout(r,5)})}
   NAX.busy=false}};
@@ -68,7 +98,7 @@ function parseSF2(ab){
  const ch={};(function scan(s,e){let o=s;while(o<e-8){const id=fcc(o),sz=u32(o+4);if(id==='LIST')scan(o+12,o+8+sz);else ch[id]={offset:o+8,size:sz};o+=8+sz+(sz%2)}})(12,ab.byteLength);
  if(!ch.smpl||!ch.shdr)throw new Error('SF2 sin audio');
  const shdr=[];for(let i=0;i<Math.floor(ch.shdr.size/46);i++){const o=ch.shdr.offset+i*46,name=str(o,20);if(name==='EOS')break;
-  shdr.push({name,start:u32(o+20),end:u32(o+24),loopStart:u32(o+28),loopEnd:u32(o+32),rate:u32(o+36),pitch:u8[o+40]})}
+  shdr.push({name,start:u32(o+20),end:u32(o+24),loopStart:u32(o+28),loopEnd:u32(o+32),rate:u32(o+36),pitch:u8[o+40],type:u16(o+44)&15})}
  const phdr=[];for(let i=0;i<Math.floor(ch.phdr.size/38);i++){const o=ch.phdr.offset+i*38,name=str(o,20);if(name==='EOP')break;phdr.push({name,bank:u16(o+22),bagIdx:u16(o+24)})}
  const rd=(c,sz,f)=>{const a=[];if(ch[c])for(let i=0;i<Math.floor(ch[c].size/sz);i++)a.push(f(ch[c].offset+i*sz));return a};
  const pbag=rd('pbag',4,o=>({g:u16(o)})),pgen=rd('pgen',4,o=>({op:u16(o),am:u16(o+2),lo:u8[o+2],hi:u8[o+3]}));
@@ -96,7 +126,7 @@ function loadPreset(idx){
    e=seen[z.sIdx]={buf,sh}}
   ZN.push({kLo:z.kLo,kHi:z.kHi,buf:e.buf,pitch:z.root>=0?z.root:e.sh.pitch})}
  NAX.on&&ZN.forEach(z=>NAX.up(z.buf));upd()}
-function upd(){const t=ZN.length,r=ZN.filter(z=>NAX.sid(z.buf)).length;
+function upd(){if(!SF||!ZN.length)return;const t=ZN.length,r=ZN.filter(z=>NAX.sid(z.buf)).length;
  document.getElementById('st').innerHTML='✅ <b>'+fname+'</b> · voz: <b>'+document.getElementById('ps').selectedOptions[0].textContent+'</b><br>'+(NAX.on?('muestras en el motor: '+r+' de '+t+(r<t?' ⏳':' · listo, toca')):('muestras listas: '+t+' (modo navegador)'))}
 NAX.onUp=upd;
 let fname='';
@@ -137,4 +167,97 @@ kb.addEventListener('pointermove',e=>{const k='p'+e.pointerId,t=held[k];if(!t)re
 /* teclado MIDI físico (si el teléfono lo permite) */
 if(navigator.requestMIDIAccess)navigator.requestMIDIAccess().then(a=>{a.inputs.forEach(i=>i.onmidimessage=m=>{const[s,n,v]=m.data,c=s&0xF0;
  if(c===0x90&&v>0)noteOn(n,'m'+n);else if(c===0x80||(c===0x90&&v===0))noteOff('m'+n)})}).catch(()=>{});
+
+/* ===== Pestañas ===== */
+function tab(n){document.getElementById('tabBajo').style.display=n===1?'':'none';document.getElementById('tabBat').style.display=n===2?'':'none';
+ document.getElementById('tb1').classList.toggle('on',n===1);document.getElementById('tb2').classList.toggle('on',n===2)}
+document.getElementById('tb1').onclick=()=>tab(1);document.getElementById('tb2').onclick=()=>tab(2);
+
+/* ===== BATERÍA: SF2 estéreo + grabación sobre el reloj nativo ===== */
+const GM={35:'Bombo 2',36:'Bombo',37:'Rim',38:'Caja',39:'Palmas',40:'Caja 2',41:'Tom grave',42:'HH cerrado',43:'Tom grave 2',44:'HH pedal',45:'Tom medio',46:'HH abierto',47:'Tom medio 2',48:'Tom agudo',49:'Crash',50:'Tom agudo 2',51:'Ride',52:'China',53:'Ride camp.',54:'Pandereta',55:'Splash',56:'Cencerro',57:'Crash 2',58:'Vibraslap',59:'Ride 2'};
+const MAIN=[36,38,42,46,44,40,37,39,41,43,45,47,48,50,49,51];
+let DR={},DSF=null,dname='';
+const PPQ=96;
+function drumLoad(sf){DR={};const zs=sf.getZones(0),by={};
+ for(const z of zs){const t=sf.shdr[z.sIdx].type;for(let n=z.kLo;n<=z.kHi;n++){const g=by[n]||(by[n]={});if(t===2)g.R=z.sIdx;else if(t===4)g.L=z.sIdx;else{g.L=g.L===undefined?z.sIdx:g.L;g.M=z.sIdx}}}
+ const rd=i=>{const sh=sf.shdr[i],len=sh.end-sh.start,a=new Float32Array(len),dv=new DataView(sf.u8.buffer,sf.smplOff+sh.start*2,len*2);for(let k=0;k<len;k++)a[k]=dv.getInt16(k*2,true)/32768;return{a,rate:sh.rate||44100,len}};
+ const cache={};
+ for(const n of Object.keys(by)){const g=by[n];const li=g.L!==undefined?g.L:g.R;if(li===undefined)continue;const key=(g.L||0)+'_'+(g.R||0);
+  if(cache[key]){DR[n]=cache[key];continue}
+  const L=rd(li),R=g.R!==undefined&&g.L!==undefined?rd(g.R):L;const len=Math.min(L.len,R.len),buf=A().createBuffer(2,len,L.rate);
+  buf.getChannelData(0).set(L.a.subarray(0,len));buf.getChannelData(1).set(R.a.subarray(0,len));DR[n]=cache[key]={buf};if(NAX.on)NAX.up(buf)}
+ return Object.keys(DR).length}
+function drumStatus(){const t=Object.keys(DR).length;if(!t)return;const r=Object.values(DR).filter(d=>NAX.sid(d.buf)).length;
+ document.getElementById('dst').innerHTML='✅ <b>'+dname+'</b> · '+t+' golpes'+(NAX.on?(' · en el motor: '+r+' de '+t+(r<t?' ⏳':' · listo')):' · (modo navegador)')}
+const prevUp=NAX.onUp;let upT=null;NAX.onUp=function(){prevUp&&prevUp();drumStatus();clearTimeout(upT);upT=setTimeout(()=>{if(typeof rebuild==='function'&&mode==='stop')rebuild()},400)};
+function buildPads(all){const box=document.getElementById('pads');box.innerHTML='';
+ const ns=all?Object.keys(DR).map(Number).sort((a,b)=>a-b):MAIN.filter(n=>DR[n]);
+ ns.forEach(n=>{const d=document.createElement('div');d.className='pad';d.dataset.n=n;d.innerHTML=(GM[n]||'Golpe')+'<small>'+n+'</small>';box.appendChild(d)});
+ const mb=document.getElementById('more');mb.style.display=Object.keys(DR).length>MAIN.length?'':'none';mb.textContent=all?'Ver solo los principales':'Ver todos los golpes';mb.onclick=()=>buildPads(!all)}
+document.getElementById('fd').onchange=async e=>{const f=e.target.files[0];if(!f)return;const st=document.getElementById('dst');
+ try{st.textContent='Cargando '+f.name+'…';dname=f.name;DSF=parseSF2(await f.arrayBuffer());A().resume();
+  const n=drumLoad(DSF);if(!n)throw new Error('No encontré golpes en ese SF2');buildPads(false);drumStatus();rebuild()
+ }catch(er){st.textContent='❌ '+er.message}};
+
+/* ---- golpe en vivo ---- */
+let dseq=0;
+function hit(n){const d=DR[n];if(!d)return;
+ if(NAX.on){const id=NAX.sid(d.buf);if(!id)return;NAX.plug().play({s:id,k:n,vid:n,v:1,l:0,m:0,h:0,rv:0,rel:1,d:0})}
+ else{const c=A(),s=c.createBufferSource();s.buffer=d.buf;s.connect(c.destination);s.start()}}
+
+/* ---- pista ---- */
+let EV=[],PEND=[],SESS=[],mode='stop',t0=0,recOn=false,lastFlush=-1;
+const $=id=>document.getElementById(id);
+function bpm(){return Math.max(40,Math.min(240,+$('bpm').value||104))}
+function bars(){return +$('bars').value}
+function loopTicks(){return bars()*4*PPQ}
+function beatSec(){return 60/bpm()}
+function loopSec(){return bars()*4*beatSec()}
+function nativeEvents(){const e=[],tps=beatSec()/PPQ;
+ for(const v of EV){const d=DR[v.note];if(!d)continue;const id=NAX.sid(d.buf);if(!id)continue;e.push(v.tick*tps,0,id,v.note,v.vel)}
+ if($('metro').checked)for(let b=0;b<bars()*4;b++)e.push(b*beatSec(),b%4===0?2:1,0,0,0);
+ return e}
+function rebuild(){if(!NAX.on)return;try{NAX.plug().seqLoad({len:loopSec(),e:nativeEvents()})}catch(x){}draw()}
+function adjMs(){return +$('adj').value||0}
+function begin(count,rec){if(!NAX.on){alert('Para grabar y reproducir con el reloj hay que usar el APK.');return}
+ A().resume();stopAll(true);rebuild();const delay=0.08,pl=NAX.plug();
+ pl.seqStart({delay:delay,count:count?4:0,beat:beatSec()});
+ t0=performance.now()+delay*1000+(count?4*beatSec()*1000:0);recOn=rec;mode=rec?'rec':'play';
+ if(rec)SESS.push([]);lastFlush=-1;setBtn()}
+function stopAll(silent){if(NAX.on)try{NAX.plug().seqStop()}catch(x){}
+ if(PEND.length){EV.push(...PEND);PEND=[]}recOn=false;mode='stop';if(!silent){rebuild()}setBtn()}
+function setBtn(){$('rc').classList.toggle('on',mode==='rec');$('pl').classList.toggle('on',mode==='play')}
+$('pl').onclick=()=>begin(false,false);
+$('rc').onclick=()=>begin($('cnt').checked,true);
+$('sp').onclick=()=>stopAll(false);
+$('cl').onclick=()=>{if(confirm('¿Borrar todo lo grabado?')){EV=[];PEND=[];SESS=[];rebuild()}};
+$('un').onclick=()=>{const s=SESS.pop();if(!s)return;EV=EV.filter(v=>!s.includes(v));PEND=PEND.filter(v=>!s.includes(v));rebuild()};
+['bpm','bars','metro'].forEach(i=>$(i).onchange=()=>{if(mode!=='stop')stopAll(true);const lt=loopTicks();EV=EV.filter(v=>v.tick<lt);rebuild()});
+try{const a=localStorage.getItem('est_adj');if(a!==null)$('adj').value=a}catch(x){}
+$('adj').onchange=()=>{try{localStorage.setItem('est_adj',$('adj').value)}catch(x){}};
+setTimeout(()=>{try{if(localStorage.getItem('est_adj')===null&&NAX.info&&NAX.info.lat>0)$('adj').value=Math.round(NAX.info.lat)}catch(x){}},1500);
+
+/* ---- tocar un pad: suena ya, y si graba se guarda cuantizado ---- */
+const padHeld={};
+function padDown(e){const t=e.target.closest('.pad');if(!t)return;e.preventDefault();const n=+t.dataset.n;t.classList.add('on');padHeld[e.pointerId]=t;hit(n);
+ if(mode==='rec'){const now=performance.now(),pos=now-t0-adjMs();if(pos<-40)return;const lm=loopSec()*1000,pm=((pos%lm)+lm)%lm,
+   tick=pm/lm*loopTicks(),q=+$('qz').value,qt=Math.round(tick/q)*q%loopTicks();
+  const ev={tick:qt,note:n,vel:1};SESS[SESS.length-1].push(ev);
+  if(qt<=tick){EV.push(ev);rebuild()}else PEND.push(ev)}}
+function padUp(e){const t=padHeld[e.pointerId];if(t){t.classList.remove('on');delete padHeld[e.pointerId]}}
+$('pads').addEventListener('pointerdown',padDown);$('pads').addEventListener('pointerup',padUp);$('pads').addEventListener('pointercancel',padUp);
+
+/* ---- reloj de pantalla: aplica pendientes antes de cerrar el compás y dibuja el cursor ---- */
+setInterval(()=>{if(mode==='stop')return;const now=performance.now(),lm=loopSec()*1000,pos=now-t0;
+ if(pos<0){$('pos').textContent='cuenta…';return}
+ const pm=pos%lm,loop=Math.floor(pos/lm);
+ if(PEND.length&&pm>lm-70&&lastFlush!==loop){lastFlush=loop;EV.push(...PEND);PEND=[];rebuild()}
+ const tk=pm/lm*loopTicks();$('pos').textContent='compás '+(Math.floor(tk/(4*PPQ))+1)+' · tiempo '+(Math.floor(tk%(4*PPQ)/PPQ)+1);
+ hl(Math.floor(tk/24))},30);
+function draw(){const box=$('steps'),cols=bars()*16;box.innerHTML='';
+ const ns=[...new Set(EV.concat(PEND).map(v=>v.note))].sort((a,b)=>a-b);
+ for(const n of ns){const r=document.createElement('div');r.className='sr';r.innerHTML='<b>'+(GM[n]||n)+'</b>';
+  const on=new Set(EV.concat(PEND).filter(v=>v.note===n).map(v=>Math.round(v.tick/24)%cols));
+  for(let i=0;i<cols;i++){const c=document.createElement('span');c.className='c'+(i%4===0?' b4':'')+(on.has(i)?' e':'');c.dataset.i=i;r.appendChild(c)}box.appendChild(r)}}
+let lastH=-1;function hl(i){if(i===lastH)return;lastH=i;document.querySelectorAll('#steps .c.h').forEach(c=>c.classList.remove('h'));document.querySelectorAll('#steps .c[data-i="'+i+'"]').forEach(c=>c.classList.add('h'))}
 </script></body></html>
