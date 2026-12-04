@@ -1,0 +1,9 @@
+{
+  "appId": "com.versatilidad.estilos",
+  "appName": "Creador de Estilos",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true
+  }
+}

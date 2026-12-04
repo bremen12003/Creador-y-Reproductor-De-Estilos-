@@ -1,0 +1,140 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Creador de Estilos</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#0b0f1a;color:#e8ecf5;font-family:system-ui,sans-serif;padding:12px 12px 60px;touch-action:manipulation;user-select:none}
+h1{font-size:17px;margin:0 0 10px;color:#4fd8ff}
+.card{background:#141b2d;border-radius:12px;padding:12px;margin-bottom:10px}
+button,label.f,select{background:#1e2a47;color:#fff;border:1px solid #2d3d66;border-radius:10px;padding:11px;font-size:15px;margin:3px}
+select{max-width:100%}
+input[type=file]{display:none}
+#st{font-size:13px;color:#9fb0d8;margin-top:6px;line-height:1.5}
+#kb{position:relative;height:170px;margin-top:8px;touch-action:none}
+.w{position:absolute;top:0;bottom:0;background:#f2f4fa;border:1px solid #333;border-radius:0 0 6px 6px}
+.b{position:absolute;top:0;height:62%;background:#111;border-radius:0 0 5px 5px;z-index:2}
+.w.on{background:#4fd8ff}.b.on{background:#0aa3c9}
+.w span{position:absolute;bottom:4px;left:0;right:0;text-align:center;font-size:10px;color:#556}
+#na-lat{position:fixed;left:6px;bottom:3px;font:11px monospace;color:#8f8;padding:3px 6px;background:rgba(0,0,0,.7);border-radius:4px;z-index:99}
+.t{color:#4fd8ff;font-weight:bold}
+</style></head><body>
+<h1>CREADOR DE ESTILOS · prueba del TRACK 11 (BAJO)</h1>
+<div class="card">
+<label class="f">📂 Cargar SF2 de bajo<input type="file" id="fi" accept=".sf2,*/*"></label>
+<select id="ps" style="display:none"></select>
+<div id="st">Carga un SF2 de bajo, escoge la voz y toca el teclado.</div></div>
+<div class="card"><b>Teclado</b>
+<button id="od">Octava −</button><span class="t" id="ol">Oct 2</span><button id="ou">Octava +</button>
+<div id="kb"></div></div>
+<div id="na-lat">⏳ buscando motor nativo…</div>
+<script>
+/* ===== Motor nativo (copiado del Reproductor) ===== */
+var NAX={on:false,info:null,mult:2,auto:true,ids:new WeakMap(),nid:1000,q:[],busy:false,frames:0,
+ plug:function(){try{var C=window.Capacitor;if(C&&C.isNativePlatform&&C.isNativePlatform()&&C.Plugins&&C.Plugins.NativeAudio)return C.Plugins.NativeAudio}catch(e){}return null},
+ init:async function(){var p=NAX.plug();var el=document.getElementById('na-lat');
+  if(!p){el.textContent='🌐 NAVEGADOR (sin motor nativo): aquí hay retraso. Usa el APK.';el.style.color='#fa6';return false}
+  try{try{var m=parseInt(localStorage.getItem('est_na_mult')||'0',10);if(m>=1&&m<=16){NAX.mult=m;NAX.auto=false}}catch(e){}
+   var r=await p.init({mult:NAX.mult,auto:NAX.auto});
+   if(!r||!r.ok){el.textContent='⚠ motor nativo falló: '+(r&&r.err);el.style.color='#fa6';return false}
+   NAX.info=r;NAX.on=true;el.addEventListener('click',NAX.cycle);NAX.showLat();setInterval(NAX.showLat,1500);return true
+  }catch(e){el.textContent='⚠ '+e;return false}},
+ showLat:async function(){try{var el=document.getElementById('na-lat');var r=await NAX.plug().getInfo();NAX.info=r;
+  el.textContent='⚡ NATIVO '+(r.lat>0?Math.round(r.lat):'?')+' ms · buffer '+r.mult+(r.auto?' auto':'')+' · toca para cambiar'}catch(e){}},
+ cycle:async function(){if(!NAX.on)return;var cur=NAX.info?NAX.info.mult:NAX.mult;
+  var next=NAX.info&&NAX.info.auto?1:(cur>=8?0:(cur<2?2:cur<4?4:8));var p=NAX.plug();
+  if(next===0){NAX.auto=true;try{localStorage.removeItem('est_na_mult')}catch(e){}await p.setAuto({auto:true});await p.setMult({mult:2})}
+  else{NAX.auto=false;try{localStorage.setItem('est_na_mult',String(next))}catch(e){}await p.setAuto({auto:false});await p.setMult({mult:next})}
+  NAX.showLat()},
+ sid:function(buf){var r=NAX.ids.get(buf);return(r&&r.ready)?r.id:0},
+ up:function(buf){if(!NAX.on||!buf||NAX.ids.has(buf))return;var r={id:++NAX.nid,ready:false};NAX.ids.set(buf,r);NAX.q.push([buf,r]);NAX.pump()},
+ pump:async function(){if(NAX.busy)return;NAX.busy=true;
+  while(NAX.q.length){var it=NAX.q.shift(),buf=it[0],rec=it[1],p=NAX.plug();if(!p)break;
+   try{var n=buf.length,l=buf.getChannelData(0),pcm=new Int16Array(n);
+    for(var i=0;i<n;i++){var a=l[i];a=a>1?1:(a<-1?-1:a);pcm[i]=a<0?a*32768:a*32767}
+    var bytes=new Uint8Array(pcm.buffer);
+    await p.sampleBegin({id:rec.id,sr:buf.sampleRate,ch:1,frames:n});
+    for(var o=0;o<bytes.length;o+=196608)await p.sampleChunk({id:rec.id,data:b64(bytes.subarray(o,Math.min(o+196608,bytes.length)))});
+    await p.sampleEnd({id:rec.id});rec.ready=true;NAX.frames+=n;NAX.onUp&&NAX.onUp()
+   }catch(e){console.warn('subida',e);NAX.ids.delete(buf)}
+   await new Promise(function(r){setTimeout(r,5)})}
+  NAX.busy=false}};
+function b64(u8){var s='',C=0x8000;for(var i=0;i<u8.length;i+=C)s+=String.fromCharCode.apply(null,u8.subarray(i,Math.min(i+C,u8.length)));return btoa(s)}
+document.addEventListener('DOMContentLoaded',function(){NAX.init()});
+
+/* ===== Lector de SF2 (del Reproductor, con modo de loop) ===== */
+function parseSF2(ab){
+ const u8=new Uint8Array(ab),dv=new DataView(ab);
+ const fcc=o=>String.fromCharCode(u8[o],u8[o+1],u8[o+2],u8[o+3]),u32=o=>dv.getUint32(o,true),u16=o=>dv.getUint16(o,true);
+ const str=(o,n)=>{let s='';for(let i=0;i<n;i++){if(!u8[o+i])break;s+=String.fromCharCode(u8[o+i])}return s.trim()};
+ if(fcc(0)!=='RIFF'||fcc(8)!=='sfbk')throw new Error('No es un SoundFont (.sf2)');
+ const ch={};(function scan(s,e){let o=s;while(o<e-8){const id=fcc(o),sz=u32(o+4);if(id==='LIST')scan(o+12,o+8+sz);else ch[id]={offset:o+8,size:sz};o+=8+sz+(sz%2)}})(12,ab.byteLength);
+ if(!ch.smpl||!ch.shdr)throw new Error('SF2 sin audio');
+ const shdr=[];for(let i=0;i<Math.floor(ch.shdr.size/46);i++){const o=ch.shdr.offset+i*46,name=str(o,20);if(name==='EOS')break;
+  shdr.push({name,start:u32(o+20),end:u32(o+24),loopStart:u32(o+28),loopEnd:u32(o+32),rate:u32(o+36),pitch:u8[o+40]})}
+ const phdr=[];for(let i=0;i<Math.floor(ch.phdr.size/38);i++){const o=ch.phdr.offset+i*38,name=str(o,20);if(name==='EOP')break;phdr.push({name,bank:u16(o+22),bagIdx:u16(o+24)})}
+ const rd=(c,sz,f)=>{const a=[];if(ch[c])for(let i=0;i<Math.floor(ch[c].size/sz);i++)a.push(f(ch[c].offset+i*sz));return a};
+ const pbag=rd('pbag',4,o=>({g:u16(o)})),pgen=rd('pgen',4,o=>({op:u16(o),am:u16(o+2),lo:u8[o+2],hi:u8[o+3]}));
+ const inst=rd('inst',22,o=>({name:str(o,20),bagIdx:u16(o+20)})).filter(x=>x.name!=='EOI');
+ const ibag=rd('ibag',4,o=>({g:u16(o)})),igen=rd('igen',4,o=>({op:u16(o),am:u16(o+2),lo:u8[o+2],hi:u8[o+3]}));
+ function zonesOfInst(ii){const z=[];if(ii<0||ii>=inst.length)return z;const bs=inst[ii].bagIdx,be=(ii+1<inst.length)?inst[ii+1].bagIdx:ibag.length;
+  for(let bi=bs;bi<be;bi++){const gs=ibag[bi].g,ge=(bi+1<ibag.length)?ibag[bi+1].g:igen.length;
+   let sIdx=-1,kLo=0,kHi=127,root=-1,mode=0;
+   for(let gi=gs;gi<ge;gi++){const g=igen[gi];if(g.op===53)sIdx=g.am;if(g.op===43){kLo=g.lo;kHi=g.hi}if(g.op===58)root=g.am;if(g.op===54)mode=g.am&3}
+   if(sIdx>=0&&sIdx<shdr.length&&shdr[sIdx].end>shdr[sIdx].start)z.push({sIdx,kLo,kHi,root,mode})}return z}
+ function getZones(p){let ii=0;if(p>=0&&p<phdr.length){const bs=phdr[p].bagIdx,be=(p+1<phdr.length)?phdr[p+1].bagIdx:pbag.length;
+   outer:for(let bi=bs;bi<be;bi++){const gs=pbag[bi].g,ge=(bi+1<pbag.length)?pbag[bi+1].g:pgen.length;for(let gi=gs;gi<ge;gi++)if(pgen[gi].op===41){ii=pgen[gi].am;break outer}}}
+  let z=zonesOfInst(ii);if(!z.length)for(let k=0;k<inst.length;k++){z=zonesOfInst(k);if(z.length)break}return z}
+ return{phdr,shdr,smplOff:ch.smpl.offset,u8,getZones}}
+
+/* ===== Cargar voz: muestras -> buffers -> motor ===== */
+let SF=null,ZN=[],actx=null;
+function A(){if(!actx){const C=window.AudioContext||window.webkitAudioContext;actx=new C({latencyHint:'interactive'})}return actx}
+function loadPreset(idx){
+ const zs=SF.getZones(idx),seen={};ZN=[];
+ for(const z of zs){let e=seen[z.sIdx];
+  if(!e){const sh=SF.shdr[z.sIdx],len=sh.end-sh.start;const buf=A().createBuffer(1,len,sh.rate||44100),d=buf.getChannelData(0);
+   const dv=new DataView(SF.u8.buffer,SF.smplOff+sh.start*2,len*2);for(let i=0;i<len;i++)d[i]=dv.getInt16(i*2,true)/32768;
+   if(z.mode&1||z.mode===3){const ls=(sh.loopStart-sh.start)/buf.sampleRate,le=(sh.loopEnd-sh.start)/buf.sampleRate;if(le-ls>0.002)buf._loop={start:Math.max(0,ls),end:Math.min(le,buf.duration)}}
+   e=seen[z.sIdx]={buf,sh}}
+  ZN.push({kLo:z.kLo,kHi:z.kHi,buf:e.buf,pitch:z.root>=0?z.root:e.sh.pitch})}
+ NAX.on&&ZN.forEach(z=>NAX.up(z.buf));upd()}
+function upd(){const t=ZN.length,r=ZN.filter(z=>NAX.sid(z.buf)).length;
+ document.getElementById('st').innerHTML='✅ <b>'+fname+'</b> · voz: <b>'+document.getElementById('ps').selectedOptions[0].textContent+'</b><br>'+(NAX.on?('muestras en el motor: '+r+' de '+t+(r<t?' ⏳':' · listo, toca')):('muestras listas: '+t+' (modo navegador)'))}
+NAX.onUp=upd;
+let fname='';
+document.getElementById('fi').onchange=async e=>{const f=e.target.files[0];if(!f)return;const st=document.getElementById('st');
+ try{st.textContent='Cargando '+f.name+'…';fname=f.name;SF=parseSF2(await f.arrayBuffer());
+  const ps=document.getElementById('ps');ps.innerHTML='';SF.phdr.forEach((p,i)=>{const o=document.createElement('option');o.value=i;o.textContent=i+' · '+(p.name||'Voz '+i);ps.appendChild(o)});
+  ps.style.display='';ps.onchange=()=>loadPreset(+ps.value);A().resume();loadPreset(0)
+ }catch(er){st.textContent='❌ '+er.message}};
+
+/* ===== Sonar una nota ===== */
+let seq=0,vivas={};
+function pickZone(m){let z=ZN.find(q=>m>=q.kLo&&m<=q.kHi);if(z)return z;let lo=null,hi=null;
+ for(const q of ZN){if(!lo||q.kLo<lo.kLo)lo=q;if(!hi||q.kHi>hi.kHi)hi=q}return(lo&&m<lo.kLo)?lo:hi}
+function noteOn(m,key){const z=pickZone(m);if(!z)return;const rate=Math.pow(2,(m-z.pitch)/12),lp=z.buf._loop;
+ if(NAX.on){const id=NAX.sid(z.buf);if(!id)return;const tag=++seq,pl=NAX.plug();
+  pl.padOn({tag:tag,s:id,loop:!!lp,ls:lp?lp.start:0,le:lp?lp.end:0,p:[rate,0,0,20000,0,0,0,0.003,0,1,1,0,0,0,0.12]});
+  vivas[key]=()=>{try{pl.padCmd({type:13,tag:tag})}catch(e){}}}
+ else{const c=A(),s=c.createBufferSource(),g=c.createGain();s.buffer=z.buf;s.playbackRate.value=rate;if(lp){s.loop=true;s.loopStart=lp.start;s.loopEnd=lp.end}
+  s.connect(g);g.connect(c.destination);s.start();vivas[key]=()=>{g.gain.setTargetAtTime(0,c.currentTime,.05);s.stop(c.currentTime+.4)}}}
+function noteOff(key){const f=vivas[key];if(f){f();delete vivas[key]}}
+
+/* ===== Teclado en pantalla ===== */
+let oct=2;const kb=document.getElementById('kb'),NN=['Do','Re','Mi','Fa','Sol','La','Si'],BLK={0:1,1:3,3:6,4:8,5:10};
+function build(){kb.innerHTML='';const base=12*(oct+1),W=100/15,keys=[];let w=0;
+ for(let i=0;i<15;i++){const n=i%7,o=Math.floor(i/7),m=base+o*12+[0,2,4,5,7,9,11][n];
+  const d=document.createElement('div');d.className='w';d.style.left=(w*W)+'%';d.style.width=W+'%';d.dataset.m=m;d.innerHTML='<span>'+NN[n]+(n===0?(oct+o):'')+'</span>';kb.appendChild(d);keys.push(d);
+  if(n!==2&&n!==6&&i<14){const b=document.createElement('div');b.className='b';b.style.left=((w+1)*W-W*.3)+'%';b.style.width=(W*.6)+'%';b.dataset.m=m+1;kb.appendChild(b)}w++}
+ document.getElementById('ol').textContent='Oct '+oct}
+build();
+document.getElementById('od').onclick=()=>{if(oct>0){oct--;build()}};document.getElementById('ou').onclick=()=>{if(oct<6){oct++;build()}};
+const held={};
+kb.addEventListener('pointerdown',e=>{const t=e.target.closest('[data-m]');if(!t)return;e.preventDefault();try{kb.setPointerCapture(e.pointerId)}catch(x){}
+ const k='p'+e.pointerId;held[k]=t;t.classList.add('on');noteOn(+t.dataset.m,k)});
+function rel(e){const k='p'+e.pointerId,t=held[k];if(t){t.classList.remove('on');noteOff(k);delete held[k]}}
+kb.addEventListener('pointerup',rel);kb.addEventListener('pointercancel',rel);
+kb.addEventListener('pointermove',e=>{const k='p'+e.pointerId,t=held[k];if(!t)return;const el=document.elementFromPoint(e.clientX,e.clientY),n=el&&el.closest&&el.closest('[data-m]');
+ if(n&&n!==t){t.classList.remove('on');noteOff(k);held[k]=n;n.classList.add('on');noteOn(+n.dataset.m,k)}});
+/* teclado MIDI físico (si el teléfono lo permite) */
+if(navigator.requestMIDIAccess)navigator.requestMIDIAccess().then(a=>{a.inputs.forEach(i=>i.onmidimessage=m=>{const[s,n,v]=m.data,c=s&0xF0;
+ if(c===0x90&&v>0)noteOn(n,'m'+n);else if(c===0x80||(c===0x90&&v===0))noteOff('m'+n)})}).catch(()=>{});
+</script></body></html>

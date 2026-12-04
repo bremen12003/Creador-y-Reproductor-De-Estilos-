@@ -1,0 +1,10 @@
+{
+  "name": "creador-estilos",
+  "version": "1.0.0",
+  "description": "Versatilidad Musical - Creador y Reproductor de Estilos",
+  "dependencies": {
+    "@capacitor/core": "^8.5.0",
+    "@capacitor/cli": "^8.5.0",
+    "@capacitor/android": "^8.5.0"
+  }
+}
