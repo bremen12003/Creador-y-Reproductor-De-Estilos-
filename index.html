@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08130d">
-<title>Versatilidad Musical - Creador de Estilos V4</title>
+<title>Versatilidad Musical - Creador de Estilos V5</title>
 <style>
 :root{--bg:#08130d;--txt:#f7fff2;--mut:#a9c8a8;--lime:#7dff3a;--lime2:#c6ff3d;--org:#ff8a1f;--yel:#ffe23a;--ok:#2cf59a;--red:#ff4a3d;
   --panel:linear-gradient(160deg,#1f3d2a 0%,#10241a 100%);--edge:#3b7a4c}
@@ -26,6 +26,8 @@ body{background:radial-gradient(60% 35% at 0% 0%,#7dff3a33,transparent 70%),radi
 .chip.done{border-color:var(--ok);color:var(--txt)}.chip.done i{color:var(--ok)}
 .hdr{display:flex;gap:6px;flex:none}
 .bl{height:32px;min-width:72px;padding:0 6px;font-size:11px;border-radius:10px}
+select.bl{border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-weight:700;font-family:inherit;min-width:92px}
+.cal{height:26px;font-size:11px;padding:0 8px;border-radius:8px}
 .secs{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;padding:6px;flex:none}
 .sec{height:28px;padding:0;border-radius:8px;font-size:10px;white-space:nowrap;overflow:hidden;font-weight:800;border:1px solid transparent;color:var(--txt);cursor:pointer;position:relative;
   background:linear-gradient(180deg,#2c5e3b,#1a3f27);box-shadow:inset 0 1px 0 #ffffff25,0 2px 0 #0a1f12;font-family:inherit}
@@ -80,7 +82,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
   <div class="hdr">
     <label class="chip" id="sf2Box"><input id="sf2" type="file"><i>◉</i><span id="sf2Name">Cargar SF2 (uno para todo)</span></label>
     <button class="b3 bl" id="barsBtn">Compases 1</button>
-    <button class="b3 bl" id="qzBtn">1/16</button>
+    <select class="bl" id="qz" aria-label="Cuantizar"><option value="96">1/4</option><option value="48">1/8</option><option value="32">1/8 tresillo</option><option value="24" selected>1/16</option><option value="16">1/16 tresillo</option><option value="12">1/32</option><option value="8">1/32 tresillo</option><option value="1">libre</option></select>
   </div>
   <div class="panel secs" id="secs"></div>
   <div class="tr">
@@ -97,13 +99,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
     <select id="vs" aria-label="Voz"></select>
     <button class="b3" id="mu" aria-label="Silenciar">🔊</button>
     <button class="b3" id="un" aria-label="Deshacer">↩</button>
+    <button class="b3" id="rq" aria-label="Cuantizar lo grabado">⌗</button>
     <button class="b3" id="cl" aria-label="Borrar instrumento">🗑</button>
   </div>
   <div class="panel surf" id="inst"></div>
   <div class="panel foot">
     <label for="vel">Fuerza</label><input id="vel" type="range" min="30" max="127" value="100">
     <label for="vol">Volumen</label><input id="vol" type="range" min="0" max="100" value="60">
-    <label for="adj">Retraso ms</label><input id="adj" type="number" value="0" step="5"><span class="pos" id="pos"></span><span></span>
+    <label for="adj">Retraso ms</label><input id="adj" type="number" value="0" step="5"><span class="pos" id="pos"></span><button class="b3 cal" id="cal">⚙ Calibrar</button>
   </div>
   <div class="status" id="status">Carga un SF2 y empieza a grabar.</div>
 </div>
@@ -268,12 +271,12 @@ const TRK=[
  {ch:14,name:"Frase 1",fn:"MELODY",kind:"pitch",oct:4,prog:21},
  {ch:15,name:"Frase 2",fn:"MELODY",kind:"pitch",oct:3,prog:56}];
 TRK.forEach(t=>{t.pi=-1;t.mute=false;t.vol=1;t.all=false;t.loaded=""});
-let secN="Main A",ti=0,bpm=100,mode="stop",t0=0,lastFlush=-1,seq=0,metroOn=true,cntOn=true,qz=24,lastPress=0;
+let secN="Main A",ti=0,bpm=100,mode="stop",t0=0,lastFlush=-1,seq=0,metroOn=true,cntOn=true,qz=24,calTaps=[],anchored=false,rttHist=[],ledEls=[];
 const S=()=>SEC[secN],T=()=>TRK[ti];
 const evs=(ch,sn)=>{const s=SEC[sn||secN];return s.tr[ch]||(s.tr[ch]=[])};
 const SESS={};const sessKey=ch=>secN+":"+ch;
 let PEND=[];
-const beatSec=()=>60/bpm,loopTicks=()=>S().bars*4*PPQ,loopSec=()=>S().bars*4*beatSec(),adj=()=>+$("adj").value||0,velocity=()=>+$("vel").value;
+const beatSec=()=>60/bpm,curLoopMs=()=>mode==="cal"?beatSec()*4000:loopSec()*1000,loopTicks=()=>S().bars*4*PPQ,loopSec=()=>S().bars*4*beatSec(),adj=()=>+$("adj").value||0,velocity=()=>+$("vel").value;
 const MASTER=()=>(+$("vol").value/100)*0.9;
 
 /* ---------- Dibujar secciones y pistas ---------- */
@@ -294,6 +297,7 @@ function drawTracks(){
 function drawLeds(){
  const c=$("leds");c.innerHTML="";const n=S().bars*4;
  for(let i=0;i<n;i++){const d=document.createElement("div");d.className="led"+(i%4===0?" b":"");c.appendChild(d)}
+ ledEls=[...c.children];
 }
 function fillVoices(){
  const sel=$("vs");sel.innerHTML="";const t=T();
@@ -332,7 +336,8 @@ function buildSurface(){
    if(n&&n!==h.el){release(e.pointerId);press(e.pointerId,n)}};
  }
 }
-function down(e,sel){const el=e.target.closest(sel);if(!el)return;e.preventDefault();try{e.currentTarget.setPointerCapture(e.pointerId)}catch(x){}press(e.pointerId,el)}
+function down(e,sel){const el=e.target.closest(sel);if(!el)return;e.preventDefault();try{e.currentTarget.setPointerCapture(e.pointerId)}catch(x){}
+ const now=performance.now(),ts=(e.timeStamp>0&&Math.abs(e.timeStamp-now)<2000&&e.timeStamp<=now+5)?e.timeStamp:now;press(e.pointerId,el,ts)}
 function up(e){release(e.pointerId)}
 
 /* ---------- Muestras del SF2 para cada pista ---------- */
@@ -359,17 +364,18 @@ function livePitch(t,n){
 }
 
 /* ---------- Grabar tocando ---------- */
-function press(pid,el){
+function press(pid,el,ts){
  const t=T(),n=+el.dataset.n;el.classList.add("on");
- const h={el,t,n,tp:performance.now(),stop:null,ev:null};held[pid]=h;
+ const h={el,t,n,tp:ts||performance.now(),stop:null,ev:null};held[pid]=h;
  if(t.kind==="drum")liveDrum(t,n);else h.stop=livePitch(t,n);
+ if(mode==="cal"){if(h.tp>t0)calTaps.push(h.tp-t0);if(calTaps.length>=10)finishCal();return}
  if(mode==="rec"){
-  const pos=h.tp-t0-adj();if(pos<-40)return;
+  const pos=h.tp-t0+adj();if(pos<-40)return;
   const lm=loopSec()*1000,pm=((pos%lm)+lm)%lm,tick=pm/lm*loopTicks(),q=qz,qt=Math.round(tick/q)*q%loopTicks();
-  const ev={tick:qt,n,vel:velocity(),dur:t.kind==="drum"?0:24};h.ev=ev;
+  const ev={tick:qt,raw:+tick.toFixed(2),n,vel:velocity(),dur:t.kind==="drum"?0:24};h.ev=ev;
   const ss=SESS[sessKey(t.ch)];if(ss&&ss.length)ss[ss.length-1].push(ev);
-  if(qt<=tick){evs(t.ch).push(ev);rebuild()}else PEND.push({sn:secN,ch:t.ch,ev});
-  $("trk").children[ti]&&$("trk").children[ti].classList.add("has");
+  if(qt<=tick){evs(t.ch).push(ev);schedLoad()}else PEND.push({sn:secN,ch:t.ch,ev});
+  schedUI();
  }
 }
 function release(pid){
@@ -377,8 +383,8 @@ function release(pid){
  if(h.stop)h.stop();
  if(h.ev&&h.t.kind==="pitch"){
   const tickMs=beatSec()*1000/PPQ;
-  h.ev.dur=Math.max(12,Math.min(loopTicks(),Math.round((performance.now()-h.tp)/tickMs)));rebuild();save();
- }else if(h.ev)save();
+  h.ev.dur=Math.max(12,Math.min(loopTicks(),Math.round((performance.now()-h.tp)/tickMs)));schedLoad();saveSoon();
+ }else if(h.ev)saveSoon();
 }
 function nativeEvents(){
  const e=[],tps=beatSec()/PPQ,lt=loopTicks();
@@ -394,7 +400,13 @@ function nativeEvents(){
  if(metroOn)for(let b=0;b<S().bars*4;b++)e.push(b*beatSec(),b%4===0?2:1,0,0,0,0,0,0,0);
  return e;
 }
-function rebuild(){if(NAX.on)try{NAX.plug().seqLoad({len:loopSec(),e:nativeEvents()})}catch(x){}drawSecs();drawTracks()}
+function pushNative(){if(NAX.on)try{NAX.plug().seqLoad({len:loopSec(),e:nativeEvents()})}catch(x){}}
+function rebuild(){pushNative();drawSecs();drawTracks()}
+/* durante la grabación todo lo pesado se pospone para no retrasar el siguiente toque */
+let ldT=0,uiT=0,svT=0;
+function schedLoad(){if(ldT)return;ldT=setTimeout(()=>{ldT=0;pushNative()},40)}
+function schedUI(){if(uiT)return;uiT=setTimeout(()=>{uiT=0;drawSecs();drawTracks()},200)}
+function saveSoon(){clearTimeout(svT);svT=setTimeout(save,600)}
 async function begin(rec){
  await naxReady;if(!NAX.on){status("Sin motor nativo: usa el APK.",true);return}
  if(!sfN){status("Primero carga un SF2.",true);return}
@@ -403,14 +415,14 @@ async function begin(rec){
  stopAll(true);rebuild();
  const delay=0.08,count=rec&&cntOn;
  NAX.plug().seqStart({delay:delay,count:count?4:0,beat:beatSec()});
- t0=performance.now()+delay*1000+(count?4*beatSec()*1000:0);mode=rec?"rec":"play";lastFlush=-1;
+ t0=performance.now()+delay*1000+(count?4*beatSec()*1000:0);mode=rec?"rec":"play";lastFlush=-1;anchored=false;rttHist=[];
  if(rec){const k=sessKey(T().ch);(SESS[k]=SESS[k]||[]).push([])}
  setBtn();status(rec?("● Grabando "+T().name+" ("+T().fn+") en "+secN):("▶ "+secN+" en bucle"));
 }
 function stopAll(silent){
  if(NAX.on)try{const p=NAX.plug();p.seqStop();p.stopAll()}catch(x){}
  for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];
- const was=mode;mode="stop";setBtn();
+ const was=mode;mode="stop";calTaps=[];setBtn();
  document.querySelectorAll(".led.on").forEach(x=>x.classList.remove("on"));$("pos").textContent="";
  if(!silent){rebuild();save();if(was!=="stop")status("Detenido")}
 }
@@ -423,22 +435,28 @@ $("rec").onclick=()=>{
  begin(true)};
 $("stop").onclick=()=>stopAll(false);
 
-/* La posición se afina con el reloj del motor (seqInfo): así no depende del tiempo del puente */
+/* La posición se afina con el reloj del motor (seqInfo). Solo se usan las lecturas rápidas
+   (las de menor ida y vuelta por el puente), porque las lentas dan una hora falsa. */
 setInterval(async()=>{
  if(mode==="stop"||!NAX.on)return;
  try{
   const a=performance.now(),r=await NAX.plug().seqInfo(),b=performance.now();
-  if(r&&r.run&&r.pos>0&&mode!=="stop"){const sr=NAX.info?NAX.info.sr:48000;t0=(a+b)/2-r.pos/sr*1000}
+  if(!(r&&r.run&&r.pos>0)||mode==="stop")return;
+  const sr=NAX.info?NAX.info.sr:48000,rtt=b-a,est=(a+b)/2-r.pos/sr*1000,lm=curLoopMs();
+  rttHist.push(rtt);if(rttHist.length>25)rttHist.shift();
+  if(rtt>Math.min(...rttHist)+4)return;
+  if(!anchored){t0=est;anchored=true;return}
+  let d=est-t0;d=(((d+lm/2)%lm)+lm)%lm-lm/2;t0+=d*0.5;
  }catch(e){}
-},150);
+},100);
 setInterval(()=>{
  if(mode==="stop")return;
- const now=performance.now(),lm=loopSec()*1000,pos=now-t0-adj();
+ const now=performance.now(),lm=curLoopMs(),lat=(NAX.info&&NAX.info.lat>0?NAX.info.lat:0),pos=now-t0-lat;
  if(now<t0){$("pos").textContent="cuenta…";return}
  const pm=((pos%lm)+lm)%lm,loop=Math.floor(pos/lm);
- if(pm>lm-70&&lastFlush!==loop&&PEND.length){lastFlush=loop;for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];rebuild()}
+ if(mode!=="cal"&&pm>lm-70&&lastFlush!==loop&&PEND.length){lastFlush=loop;for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];rebuild()}
  const beat=Math.floor(pm/(beatSec()*1000));
- document.querySelectorAll(".led").forEach((d,i)=>d.classList.toggle("on",i===beat));
+ ledEls.forEach((d,i)=>d.classList.toggle("on",i===beat));
  $("pos").textContent="compás "+(Math.floor(beat/4)+1)+" · tiempo "+(beat%4+1);
 },30);
 
@@ -449,7 +467,28 @@ $("barsBtn").onclick=()=>{
  if(mode!=="stop")stopAll(true);const o=[1,2,4],s=S();s.bars=o[(o.indexOf(s.bars)+1)%3];
  const lt=s.bars*4*PPQ;for(const ch in s.tr)s.tr[ch]=s.tr[ch].filter(v=>v.tick<lt);
  drawLeds();rebuild();save()};
-$("qzBtn").onclick=()=>{const o=[[48,"1/8"],[24,"1/16"],[12,"1/32"],[1,"libre"]];let i=o.findIndex(x=>x[0]===qz);i=(i+1)%o.length;qz=o[i][0];$("qzBtn").textContent=o[i][1]};
+$("qz").onchange=()=>{qz=+$("qz").value;status("Cuantizar: "+$("qz").selectedOptions[0].textContent+" (⌗ lo aplica a lo ya grabado en esta pista)")};
+$("rq").onclick=()=>{const t=T(),a=evs(t.ch);if(!a.length){status(t.name+" está vacía en "+secN);return}
+ const lt=loopTicks();for(const v of a){if(v.raw===undefined)v.raw=v.tick;v.tick=Math.round(v.raw/qz)*qz%lt}
+ rebuild();save();status(t.name+" cuantizada a "+$("qz").selectedOptions[0].textContent)};
+/* Calibrar: tocas un pad sobre el click y se mide cuánto te adelantas o atrasas (incluye pantalla, puente y tu costumbre) */
+$("cal").onclick=async()=>{
+ await naxReady;if(!NAX.on||!sfN){status("Carga el SF2 y usa el APK para calibrar.",true);return}
+ stopAll(true);await preload(T());
+ const e=[];for(let b=0;b<4;b++)e.push(b*beatSec(),b===0?2:1,0,0,0,0,0,0,0);
+ const p=NAX.plug();p.seqLoad({len:beatSec()*4,e});
+ mode="cal";calTaps=[];anchored=false;rttHist=[];setBtn();
+ p.seqStart({delay:0.08,count:4,beat:beatSec()});t0=performance.now()+80+4*beatSec()*1000;
+ status("Calibrando: después de la cuenta, toca el pad justo sobre cada click (10 veces)");
+};
+function finishCal(){
+ const bm=beatSec()*1000,o=calTaps.map(x=>{let d=((x%bm)+bm)%bm;if(d>bm/2)d-=bm;return d}).sort((a,b)=>a-b);
+ const m=o.slice(1,-1),mean=m.reduce((a,b)=>a+b,0)/m.length,sd=Math.sqrt(m.reduce((a,b)=>a+(b-mean)*(b-mean),0)/m.length);
+ stopAll(true);
+ if(sd>45){status("Tus toques salieron muy irregulares (±"+Math.round(sd)+" ms). Repite la calibración.",true);return}
+ const v=Math.round(-mean);$("adj").value=v;try{localStorage.setItem("est_adj4",String(v))}catch(x){}
+ status("Calibrado: retraso "+v+" ms (±"+Math.round(sd)+"). Ya puedes grabar.");
+}
 $("metro").onclick=()=>{metroOn=!metroOn;$("metro").classList.toggle("act",metroOn);rebuild()};
 $("cnt").onclick=()=>{cntOn=!cntOn;$("cnt").classList.toggle("act",cntOn)};
 $("mu").onclick=()=>{const t=T();t.mute=!t.mute;rebuild();save()};
@@ -461,9 +500,8 @@ function setTempo(v){bpm=Math.max(40,Math.min(240,v));$("bpmTxt").textContent=bp
 $("bpmUp").onclick=()=>setTempo(bpm+2);$("bpmDn").onclick=()=>setTempo(bpm-2);
 $("vol").oninput=()=>{fillR($("vol"))};$("vol").onchange=()=>rebuild();
 $("vel").oninput=()=>fillR($("vel"));
-try{const a=localStorage.getItem("est_adj");if(a!==null)$("adj").value=a}catch(x){}
-$("adj").onchange=()=>{try{localStorage.setItem("est_adj",$("adj").value)}catch(x){}};
-setTimeout(()=>{try{if(localStorage.getItem("est_adj")===null&&NAX.info&&NAX.info.lat>0)$("adj").value=Math.round(NAX.info.lat)}catch(x){}},1800);
+try{const a=localStorage.getItem("est_adj4");if(a!==null)$("adj").value=a}catch(x){}
+$("adj").onchange=()=>{try{localStorage.setItem("est_adj4",$("adj").value)}catch(x){}};
 $("vs").onchange=async()=>{const t=T();t.pi=+$("vs").value;t.loaded="";status("Cargando voz…");await preload(t);rebuild();save();status("Voz de "+t.name+": "+sfN.phdr[t.pi].name)};
 document.addEventListener("pointerdown",e=>{const b=e.target.closest(".b3");if(b)b.classList.add("press")});
 ["pointerup","pointercancel","pointerleave"].forEach(ev=>document.addEventListener(ev,()=>document.querySelectorAll(".press").forEach(b=>b.classList.remove("press"))));
