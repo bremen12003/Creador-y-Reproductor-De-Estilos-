@@ -103,7 +103,7 @@ public class NativeAudioPlugin extends Plugin {
     eng.mixer.play(
         call.getInt("s", 0), call.getInt("k", 0), call.getInt("vid", 0),
         call.getFloat("v", 1f), call.getFloat("l", 0f), call.getFloat("m", 0f), call.getFloat("h", 0f),
-        call.getFloat("rv", 0f), call.getFloat("rel", 1f), call.getDouble("d", 0.0) / 1000.0);
+        call.getFloat("rv", 0f), call.getFloat("rel", 1f), call.getDouble("d", 0.0) / 1000.0, call.getInt("rt", 0));
   }
 
   @PluginMethod(returnType = PluginMethod.RETURN_NONE)
@@ -171,7 +171,17 @@ public class NativeAudioPlugin extends Plugin {
   public void padOn(PluginCall call) {
     if (eng == null) return;
     eng.mixer.padOn(call.getInt("tag", 0), call.getInt("s", 0), call.getBoolean("loop", false),
-        call.getDouble("ls", 0.0), call.getDouble("le", 0.0), arr2(call, "p", 15));
+        call.getDouble("ls", 0.0), call.getDouble("le", 0.0), arr2(call, "p", 15), call.getBoolean("rec", false));
+  }
+
+  /** Posicion del bucle (en cuadros de audio) en la que sono cada golpe marcado con rt/rec: h = [rt, pos, len, ...]. */
+  @PluginMethod
+  public void takeHits(PluginCall call) {
+    JSObject o = new JSObject();
+    org.json.JSONArray a = new org.json.JSONArray();
+    if (eng != null) { int[] h = eng.mixer.takeHits(); for (int i = 0; i < h.length; i++) a.put(h[i]); }
+    o.put("h", a);
+    call.resolve(o);
   }
 
   /** type: 10 wewa suelta, 11 wewa rapida, 13 pad suelta, 14 pad rapida, 15 todo. */
@@ -233,3 +243,4 @@ public class NativeAudioPlugin extends Plugin {
     if (eng != null) eng.stop();
   }
 }
+

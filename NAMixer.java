@@ -30,7 +30,26 @@ public class NAMixer {
     float vol, eqL, eqM, eqH, rv, rel, amp;
     long recvNs; double delaySec;
     boolean accent;
-    int midi, tag; float[] params; double rate, ls, le; boolean loop;
+    int midi, tag, rt; float[] params; double rate, ls, le; boolean loop;
+  }
+
+  // ---- posicion del bucle en la que suena cada golpe grabado (la mide el propio motor de audio) ----
+  private final ConcurrentLinkedQueue<int[]> hits = new ConcurrentLinkedQueue<int[]>();
+  private void logHit(int rt) { logHit(rt, 0); }
+  private void logHit(int rt, int extraFrames) {
+    if (rt <= 0) return;
+    int pos = (sqRun && sqCountLeft == 0 && sqWait <= 0 && sqLen > 0) ? (sqPos + extraFrames) % sqLen : -1;
+    hits.add(new int[] { rt, pos, sqLen });
+    while (hits.size() > 512) hits.poll();
+  }
+  /** Devuelve [rt, pos, len, rt, pos, len, ...] y vacia la lista. pos = -1 si no habia bucle sonando (cuenta previa). */
+  public int[] takeHits() {
+    java.util.ArrayList<int[]> l = new java.util.ArrayList<int[]>();
+    int[] h;
+    while ((h = hits.poll()) != null) l.add(h);
+    int[] o = new int[l.size() * 3];
+    for (int i = 0; i < l.size(); i++) { o[3 * i] = l.get(i)[0]; o[3 * i + 1] = l.get(i)[1]; o[3 * i + 2] = l.get(i)[2]; }
+    return o;
   }
 
   public NAMixer(int sampleRate) {
@@ -82,7 +101,10 @@ public class NAMixer {
 
   // ---- API de comandos ----
   public void play(int sample, int key, int vid, float vol, float eqL, float eqM, float eqH, float rv, float rel, double delaySec) {
-    Cmd c = new Cmd();
+    play(sample, key, vid, vol, eqL, eqM, eqH, rv, rel, delaySec, 0);
+  }
+  public void play(int sample, int key, int vid, float vol, float eqL, float eqM, float eqH, float rv, float rel, double delaySec, int rt) {
+    Cmd c = new Cmd(); c.rt = rt;
     c.type = 1; c.sample = sample; c.key = key & 255; c.vid = vid; c.vol = vol;
     c.eqL = eqL; c.eqM = eqM; c.eqH = eqH; c.rv = rv; c.rel = rel;
     c.recvNs = System.nanoTime(); c.delaySec = delaySec;
@@ -103,8 +125,9 @@ public class NAMixer {
   public void wewaOn(int tag, int midi, int sample, double rate, boolean loop, double ls, double le, float vol, float[] p) {
     Cmd c = new Cmd(); c.type = 9; c.tag = tag; c.midi = midi; c.sample = sample; c.rate = rate; c.loop = loop; c.ls = ls; c.le = le; c.vol = vol; c.params = p; queue.add(c);
   }
-  public void padOn(int tag, int sample, boolean loop, double ls, double le, float[] p) {
-    Cmd c = new Cmd(); c.type = 12; c.tag = tag; c.sample = sample; c.loop = loop; c.ls = ls; c.le = le; c.params = p; queue.add(c);
+  public void padOn(int tag, int sample, boolean loop, double ls, double le, float[] p) { padOn(tag, sample, loop, ls, le, p, false); }
+  public void padOn(int tag, int sample, boolean loop, double ls, double le, float[] p, boolean rec) {
+    Cmd c = new Cmd(); c.rt = rec ? tag : 0; c.type = 12; c.tag = tag; c.sample = sample; c.loop = loop; c.ls = ls; c.le = le; c.params = p; queue.add(c);
   }
   public void tagCmd(int type, int tag) { Cmd c = new Cmd(); c.type = type; c.tag = tag; queue.add(c); } // 10 wewa suelta, 11 wewa rapida, 13 pad suelta, 14 pad rapida, 15 todo
 
@@ -137,7 +160,7 @@ public class NAMixer {
       if (c.type == 9) { float[][] sm = samples.get(c.sample); if (sm != null) synth.noteOnSample(c.tag, c.midi, sm, c.rate, c.loop, c.ls, c.le, c.vol, c.params); }
       else if (c.type == 10) synth.noteOffTag(c.tag);
       else if (c.type == 11) synth.fastTag(c.tag);
-      else if (c.type == 12) { float[][] sm = samples.get(c.sample); if (sm != null) samp.noteOn(c.tag, sm, c.loop, c.ls, c.le, c.params); }
+      else if (c.type == 12) { float[][] sm = samples.get(c.sample); if (sm != null) { samp.noteOn(c.tag, sm, c.loop, c.ls, c.le, c.params); logHit(c.rt); } }
       else if (c.type == 13) samp.noteOff(c.tag);
       else if (c.type == 14) { samp.stop(c.tag); synth.fastTag(c.tag); }
       else if (c.type == 15) { samp.stopAll(); synth.allOff(); }
@@ -150,7 +173,9 @@ public class NAMixer {
       Strip st = strips[c.key];
       if (st == null) { st = new Strip(sr); strips[c.key] = st; }
       st.setParams(c.vol, c.eqL, c.eqM, c.eqH, c.rv);
-      startVoice(s, st, c.vid, 1f, c.rel, waitFrames(c, blockNs));
+      int w1 = waitFrames(c, blockNs);
+      startVoice(s, st, c.vid, 1f, c.rel, w1);
+      logHit(c.rt, w1);
     } else if (c.type == 2) {
       startClick(c.accent, waitFrames(c, blockNs));
     } else if (c.type == 3) {
@@ -504,3 +529,4 @@ public class NAMixer {
     }
   }
 }
+
