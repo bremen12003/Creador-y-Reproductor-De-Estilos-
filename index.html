@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08130d">
-<title>Versatilidad Musical - Creador de Estilos V5</title>
+<title>Versatilidad Musical - Creador de Estilos V6</title>
 <style>
 :root{--bg:#08130d;--txt:#f7fff2;--mut:#a9c8a8;--lime:#7dff3a;--lime2:#c6ff3d;--org:#ff8a1f;--yel:#ffe23a;--ok:#2cf59a;--red:#ff4a3d;
   --panel:linear-gradient(160deg,#1f3d2a 0%,#10241a 100%);--edge:#3b7a4c}
@@ -468,9 +468,20 @@ $("barsBtn").onclick=()=>{
  const lt=s.bars*4*PPQ;for(const ch in s.tr)s.tr[ch]=s.tr[ch].filter(v=>v.tick<lt);
  drawLeds();rebuild();save()};
 $("qz").onchange=()=>{qz=+$("qz").value;status("Cuantizar: "+$("qz").selectedOptions[0].textContent+" (⌗ lo aplica a lo ya grabado en esta pista)")};
-$("rq").onclick=()=>{const t=T(),a=evs(t.ch);if(!a.length){status(t.name+" está vacía en "+secN);return}
- const lt=loopTicks();for(const v of a){if(v.raw===undefined)v.raw=v.tick;v.tick=Math.round(v.raw/qz)*qz%lt}
- rebuild();save();status(t.name+" cuantizada a "+$("qz").selectedOptions[0].textContent)};
+$("rq").onclick=()=>{
+ const t=T(),a=evs(t.ch);if(!a.length){status(t.name+" está vacía en "+secN);return}
+ const lt=loopTicks(),q=qz;let bias=0,sd=0;
+ for(const v of a)if(v.raw===undefined)v.raw=v.tick;
+ if(q>1){ /* si tocaste toda la toma un poco tarde o un poco temprano, se detecta y se corrige antes de acomodar */
+  let c=0,sn=0;for(const v of a){const e=v.raw-Math.round(v.raw/q)*q,ang=e/q*2*Math.PI;c+=Math.cos(ang);sn+=Math.sin(ang)}
+  c/=a.length;sn/=a.length;bias=Math.atan2(sn,c)/(2*Math.PI)*q;
+  const R=Math.min(1,Math.hypot(c,sn));sd=Math.sqrt(Math.max(0,-2*Math.log(Math.max(R,1e-6))))/(2*Math.PI)*q;
+ }
+ for(const v of a)v.tick=(((Math.round((v.raw-bias)/q)*q)%lt)+lt)%lt;
+ rebuild();save();
+ const ms=x=>Math.round(x*beatSec()*1000/PPQ),side=bias>0?"tarde":"temprano";
+ status(t.name+" cuantizada a "+$("qz").selectedOptions[0].textContent+(q>1?(" · tocaste "+Math.abs(ms(bias))+" ms "+side+" (corregido) · irregular ±"+ms(sd)+" ms"):""),q>1&&ms(sd)>q/2*beatSec()*1000/PPQ*0.8);
+};
 /* Calibrar: tocas un pad sobre el click y se mide cuánto te adelantas o atrasas (incluye pantalla, puente y tu costumbre) */
 $("cal").onclick=async()=>{
  await naxReady;if(!NAX.on||!sfN){status("Carga el SF2 y usa el APK para calibrar.",true);return}
