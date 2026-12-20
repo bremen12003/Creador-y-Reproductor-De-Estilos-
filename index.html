@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#08130d">
-<title>Versatilidad Musical - Creador de Estilos V7</title>
+<title>Versatilidad Musical - Creador de Estilos V8</title>
 <style>
 :root{--bg:#08130d;--txt:#f7fff2;--mut:#a9c8a8;--lime:#7dff3a;--lime2:#c6ff3d;--org:#ff8a1f;--yel:#ffe23a;--ok:#2cf59a;--red:#ff4a3d;
   --panel:linear-gradient(160deg,#1f3d2a 0%,#10241a 100%);--edge:#3b7a4c}
@@ -76,6 +76,8 @@ select.bl{border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-weig
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:8px;border-radius:99px;outline:none;margin:0;background:linear-gradient(90deg,var(--lime),var(--yel),var(--org)) 0/var(--p,0%) 100% no-repeat,#08170e;box-shadow:inset 0 1px 3px #000c}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#ffd9a8 40%,var(--org));box-shadow:0 2px 0 #7a3a00,0 0 10px #ff8a1f99}
 .status{font-size:11px;color:var(--mut);text-align:center;min-height:14px;line-height:14px;flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.status.warn{color:var(--yel)}
+#diag{position:fixed;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:50;background:#0b1f13;border:1px solid var(--yel);border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.5;color:var(--txt);box-shadow:0 8px 30px #000c;display:none;white-space:pre-wrap}
+#diag b{color:var(--yel)}#diag small{display:block;color:var(--mut);font-size:10px;margin-top:4px}
 @media(max-height:680px){.tk{height:40px}.tbtn,.step{height:40px}.tbtn{width:40px}}
 </style>
 </head>
@@ -111,6 +113,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
     <label for="vol">Volumen</label><input id="vol" type="range" min="0" max="100" value="60">
     <label for="adj">Ajuste ms</label><input id="adj" type="number" value="0" step="5"><span class="pos" id="pos"></span><span></span>
   </div>
+  <div id="diag" role="status"></div>
   <div class="status" id="status">Carga un SF2 y empieza a grabar.</div>
 </div>
 <script>
@@ -409,7 +412,9 @@ function addHit(h,tick){
  const qt=q>1?Math.round(tick/q)*q%lt:Math.round(tick)%lt;
  const ev={tick:qt,raw:+tick.toFixed(2),n:h.n,vel:h.vel,dur:h.dur!==null?h.dur:(t.kind==="drum"?0:24)};h.ev=ev;
  const ss=SESS[sessKey(t.ch)];if(ss&&ss.length)ss[ss.length-1].push(ev);
- evs(t.ch).push(ev);schedLoad();schedUI();saveSoon();
+ /* si se acomoda hacia adelante todavía no llega ese momento: entra hasta la siguiente vuelta, así no suena doble */
+ if(qt<=tick)evs(t.ch).push(ev);else PEND.push({sn:secN,ch:t.ch,ev});
+ recDirty=true;     /* el motor, la pantalla y el guardado se actualizan una vez por vuelta, no en cada golpe */
 }
 async function drainHits(){
  if(!NAX.on||!NAX.hasHits)return;
@@ -421,13 +426,13 @@ async function drainHits(){
   }
  }catch(e){}
 }
-setInterval(()=>{if(mode==="rec")drainHits()},25);
+setInterval(()=>{if(mode==="rec")drainHits()},250);
 function release(pid){
  const h=held[pid];if(!h)return;h.el.classList.remove("on");delete held[pid];
  if(h.stop)h.stop();
  if(h.t.kind==="pitch"&&h.rt){
   const dur=Math.max(12,Math.min(loopTicks(),Math.round((performance.now()-h.tp)/(beatSec()*1000/PPQ))));
-  if(h.ev){h.ev.dur=dur;schedLoad();saveSoon()}else h.dur=dur;
+  if(h.ev){h.ev.dur=dur;recDirty=true}else h.dur=dur;
  }
 }
 function nativeEvents(){
@@ -447,7 +452,7 @@ function nativeEvents(){
 function pushNative(){if(NAX.on)try{NAX.plug().seqLoad({len:loopSec(),e:nativeEvents()})}catch(x){}}
 function rebuild(){pushNative();drawSecs();drawTracks()}
 /* durante la grabación todo lo pesado se pospone para no retrasar el siguiente toque */
-let ldT=0,uiT=0,svT=0;
+let ldT=0,uiT=0,svT=0,recDirty=false,takeTrack=null,pollN=0,lastBeat=-1;
 function schedLoad(){if(ldT)return;ldT=setTimeout(()=>{ldT=0;pushNative()},40)}
 function schedUI(){if(uiT)return;uiT=setTimeout(()=>{uiT=0;drawSecs();drawTracks()},200)}
 function saveSoon(){clearTimeout(svT);svT=setTimeout(save,600)}
@@ -460,23 +465,24 @@ async function begin(rec){
  const delay=0.08,count=rec&&cntOn;
  NAX.plug().seqStart({delay:delay,count:count?4:0,beat:beatSec()});
  t0=performance.now()+delay*1000+(count?4*beatSec()*1000:0);mode=rec?"rec":"play";lastFlush=-1;anchored=false;rttHist=[];
- if(rec){const k=sessKey(T().ch);(SESS[k]=SESS[k]||[]).push([])}
+ if(rec){takeTrack=T();const k=sessKey(T().ch);(SESS[k]=SESS[k]||[]).push([])}
  setBtn();status(rec?("● Grabando "+T().name+" ("+T().fn+") en "+secN):("▶ "+secN+" en bucle"));
 }
 async function stopAll(silent){
- const wasRec=mode==="rec";if(wasRec){await drainHits();await new Promise(r=>setTimeout(r,40));await drainHits()}
+ const wasRec=mode==="rec";if(wasRec){await drainHits();await new Promise(r=>setTimeout(r,300));await drainHits()}
  if(NAX.on)try{const p=NAX.plug();p.seqStop();p.stopAll()}catch(x){}
  for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];
  const was=mode;mode="stop";calTaps=[];setBtn();
  document.querySelectorAll(".led.on").forEach(x=>x.classList.remove("on"));$("pos").textContent="";
- if(!silent){rebuild();save();if(was!=="stop")status("Detenido")}
+ recDirty=false;if(!silent){rebuild();save();if(was!=="stop")status("Detenido")}else save();
+ if(wasRec&&takeTrack&&!silent)showDiag(takeTrack);
 }
 function setBtn(){$("rec").classList.toggle("on",mode==="rec");$("play").classList.toggle("on",mode!=="stop");$("play").textContent=mode==="stop"?"▶":"❚❚"}
 $("play").onclick=()=>{mode==="stop"?begin(false):stopAll(false)};
 $("rec").onclick=()=>{
- if(mode==="rec"){mode="play";for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];rebuild();save();setBtn();status("▶ "+secN+" en bucle");return}
+ if(mode==="rec"){(async()=>{await drainHits();await new Promise(r=>setTimeout(r,300));await drainHits();mode="play";flushTake();save();setBtn();status("▶ "+secN+" en bucle");showDiag(takeTrack)})();return}
  if(mode==="play"){ /* se arma la grabación sin cortar el bucle */
-  mode="rec";const k=sessKey(T().ch);(SESS[k]=SESS[k]||[]).push([]);setBtn();status("● Grabando "+T().name+" ("+T().fn+") en "+secN);return}
+  mode="rec";takeTrack=T();const k=sessKey(T().ch);(SESS[k]=SESS[k]||[]).push([]);setBtn();status("● Grabando "+T().name+" ("+T().fn+") en "+secN);return}
  begin(true)};
 $("stop").onclick=()=>stopAll(false);
 
@@ -484,6 +490,7 @@ $("stop").onclick=()=>stopAll(false);
    (las de menor ida y vuelta por el puente), porque las lentas dan una hora falsa. */
 setInterval(async()=>{
  if(mode==="stop"||!NAX.on)return;
+ if(NAX.hasHits&&(++pollN%5))return;       /* con el motor nuevo basta consultarla cada medio segundo */
  try{
   const a=performance.now(),r=await NAX.plug().seqInfo(),b=performance.now();
   if(!(r&&r.run&&r.pos>0)||mode==="stop")return;
@@ -498,12 +505,32 @@ setInterval(()=>{
  if(mode==="stop")return;
  const now=performance.now(),lm=curLoopMs(),lat=(NAX.info&&NAX.info.lat>0?NAX.info.lat:0),pos=now-t0-lat;
  if(now<t0){$("pos").textContent="cuenta…";return}
- const pm=((pos%lm)+lm)%lm,loop=Math.floor(pos/lm);
- if(mode!=="cal"&&pm>lm-70&&lastFlush!==loop&&PEND.length){lastFlush=loop;for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];rebuild()}
- const beat=Math.floor(pm/(beatSec()*1000));
- ledEls.forEach((d,i)=>d.classList.toggle("on",i===beat));
- $("pos").textContent="compás "+(Math.floor(beat/4)+1)+" · tiempo "+(beat%4+1);
+ const pr=now-t0,pmr=((pr%lm)+lm)%lm,loop=Math.floor(pr/lm);     /* posición que está generando el motor */
+ if(pmr>lm-35&&lastFlush!==loop&&(PEND.length||recDirty)){lastFlush=loop;flushTake()}
+ const pm=((pos%lm)+lm)%lm,beat=Math.floor(pm/(beatSec()*1000));
+ if(beat!==lastBeat){lastBeat=beat;ledEls.forEach((d,i)=>d.classList.toggle("on",i===beat));$("pos").textContent="compás "+(Math.floor(beat/4)+1)+" · tiempo "+(beat%4+1)}
 },30);
+function flushTake(){for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];recDirty=false;rebuild();saveSoon()}
+
+/* Lista de desvíos de la toma: dice cuánto se corrió cada golpe y cuánto hay entre golpes */
+function showDiag(tr){
+ const el=$("diag");if(!tr){return}
+ const arr=(SESS[sessKey(tr.ch)]||[]).slice(-1)[0]||[];
+ const lt=loopTicks(),msT=beatSec()*1000/PPQ,r=arr.slice().sort((a,b)=>a.raw-b.raw);
+ const sg=x=>(x>0?"+":x<0?"−":"")+Math.abs(Math.round(x));
+ let txt="<b>Toma de "+tr.name+"</b> · "+r.length+(r.length===1?" golpe":" golpes")+" · cuantizado a "+$("qz").selectedOptions[0].textContent+"\n";
+ if(!r.length)txt+="No se registró ningún golpe."+(NAX.hasHits?"":" El motor es el viejo: instala el APK nuevo.");
+ else{
+  const dev=r.map(v=>{let d=v.raw-v.tick;if(d>lt/2)d-=lt;if(d<-lt/2)d+=lt;return d*msT});
+  const gap=[];for(let i=1;i<r.length;i++)gap.push((r[i].raw-r[i-1].raw)*msT);
+  txt+="Desvío contra la cuadrícula (ms): "+dev.slice(0,14).map(sg).join("  ")+"\n";
+  if(gap.length)txt+="Separación entre golpes (ms): "+gap.slice(0,14).map(x=>Math.round(x)).join("  ")+"\n";
+  txt+="Tempo "+bpm+": un tiempo = "+Math.round(beatSec()*1000)+" ms";
+ }
+ txt+="<small>toca para cerrar</small>";
+ el.innerHTML=txt.replace(/\n/g,"<br>");el.style.display="block";
+}
+$("diag").onclick=()=>{$("diag").style.display="none"};
 
 /* ---------- Botones ---------- */
 function pickSection(n){if(mode!=="stop")stopAll(true);secN=n;drawLeds();rebuild();status(n+": "+S().bars+(S().bars===1?" compás":" compases"))}
