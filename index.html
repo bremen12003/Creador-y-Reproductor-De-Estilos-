@@ -55,6 +55,7 @@ select.bl{border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-weig
 .tk.mu{opacity:.45}
 .ctl{display:flex;gap:5px;align-items:center;flex:none}
 .ctl select{flex:1;min-width:0;height:36px;border-radius:10px;border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-size:12px;padding:0 6px;font-family:inherit}
+#ch.act{background:linear-gradient(180deg,#fff27a,var(--org));color:#2a1400}
 .ctl .b3{height:36px;min-width:42px;padding:0 8px;font-size:15px;border-radius:10px}
 .surf{flex:1;min-height:120px;padding:6px;display:flex;flex-direction:column;gap:5px}
 .pads{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:1fr;gap:5px;touch-action:none}
@@ -102,6 +103,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
   <div class="tracks" id="trk"></div>
   <div class="ctl">
     <select id="vs" aria-label="Voz"></select>
+    <button class="b3" id="ch" aria-label="Acorde con una tecla" style="display:none">Acorde</button>
     <button class="b3" id="mu" aria-label="Silenciar">🔊</button>
     <button class="b3" id="un" aria-label="Deshacer">↩</button>
     <button class="b3" id="rq" aria-label="Cuantizar lo grabado">⌗</button>
@@ -279,7 +281,7 @@ const TRK=[
  {ch:13,name:"Pad",fn:"CHORDS",kind:"pitch",oct:4,prog:89},
  {ch:14,name:"Frase 1",fn:"MELODY",kind:"pitch",oct:4,prog:21},
  {ch:15,name:"Frase 2",fn:"MELODY",kind:"pitch",oct:3,prog:56}];
-TRK.forEach(t=>{t.pi=-1;t.mute=false;t.vol=1;t.all=false;t.loaded=""});
+TRK.forEach(t=>{t.chord=t.fn==="CHORDS";t.pi=-1;t.mute=false;t.vol=1;t.all=false;t.loaded=""});
 let secN="Main A",ti=0,bpm=100,mode="stop",t0=0,lastFlush=-1,seq=0,metroOn=true,cntOn=true,qz=24,calTaps=[],anchored=false,rttHist=[],ledEls=[];
 const S=()=>SEC[secN],T=()=>TRK[ti];
 const evs=(ch,sn)=>{const s=SEC[sn||secN];return s.tr[ch]||(s.tr[ch]=[])};
@@ -301,6 +303,7 @@ function drawTracks(){
   b.className="b3 tk"+(i===ti?" on":"")+(evs(t.ch).length?" has":"")+(t.mute?" mu":"");
   b.innerHTML=t.name+"<small>"+t.fn+"</small>";b.onclick=()=>pickTrack(i);c.appendChild(b)});
  $("mu").textContent=T().mute?"🔇":"🔊";
+ const cb=$("ch");cb.style.display=T().fn==="CHORDS"?"":"none";cb.classList.toggle("act",!!T().chord);cb.textContent=T().chord?"Acorde ✓":"Acorde";
  $("barsBtn").textContent="Compases "+S().bars;
 }
 function drawLeds(){
@@ -391,24 +394,37 @@ function livePitch(t,n,rt){
 }
 
 /* ---------- Grabar tocando ---------- */
-const HITS={};
-function press(pid,el,ts){
- const t=T(),n=+el.dataset.n;el.classList.add("on");
- const h={el,t,n,tp:ts||performance.now(),stop:null,ev:null,dur:null,rt:0,vel:velocity()};held[pid]=h;
+const HITS={},LASTTAP={};
+/* una tecla = un acorde de Do mayor: cada tecla blanca da el acorde que le toca; las negras dan mayor */
+const CHORD_IV={0:[0,4,7],2:[0,3,7],4:[0,3,7],5:[0,4,7],7:[0,4,7],9:[0,3,7],11:[0,3,6]};
+const chordNotes=n=>(CHORD_IV[n%12]||[0,4,7]).map(i=>Math.min(108,n+i));
+/* empieza un sonido (y su registro si se está grabando) */
+function startHit(t,n,ts){
+ const h={t,n,tp:ts||performance.now(),stop:null,ev:null,dur:null,rt:0,vel:velocity()};
  const nativeRec=mode==="rec"&&NAX.hasHits;
  if(nativeRec){h.rt=++seq;HITS[h.rt]=h}   /* el motor anota en qué punto del bucle suena este golpe */
  if(t.kind==="drum")liveDrum(t,n,h.rt);else h.stop=livePitch(t,n,h.rt);
- if(nativeRec)return;
- if(mode==="rec"){      /* respaldo para un APK viejo: se mide con el reloj del teléfono */
-  const pos=h.tp-t0+adj();if(pos<-40)return;
-  const lm=loopSec()*1000,pm=((pos%lm)+lm)%lm,tick=pm/lm*loopTicks();
-  addHit(h,tick);
+ if(!nativeRec&&mode==="rec"){      /* respaldo para un APK viejo: se mide con el reloj del teléfono */
+  const pos=h.tp-t0+adj();if(pos>=-40){
+   const lm=loopSec()*1000,pm=((pos%lm)+lm)%lm;addHit(h,pm/lm*loopTicks());}
  }
+ return h;
+}
+function press(pid,el,ts){
+ const t=T(),n=+el.dataset.n,now=performance.now();
+ if(t.kind==="drum"){   /* antirrebote: un segundo toque en el mismo pad a menos de 40 ms es un doble registro */
+  const k=t.ch+":"+n;if(now-(LASTTAP[k]||-1e9)<40)return;LASTTAP[k]=now}
+ el.classList.add("on");
+ const notes=(t.kind==="pitch"&&t.chord)?chordNotes(n):[n];
+ held[pid]={el,t,n,subs:notes.map(x=>startHit(t,x,ts))};
 }
 /* un golpe grabado: se acomoda a la cuadrícula y entra al bucle */
 function addHit(h,tick){
  const t=h.t,lt=loopTicks(),q=qz;
  tick=(((tick+adj()*PPQ/(beatSec()*1000))%lt)+lt)%lt;
+ if(t.kind==="drum"){   /* mismo golpe repetido a menos de 40 ms: se descarta */
+  const gap=40/(beatSec()*1000/PPQ),dup=x=>x.n===h.n&&Math.abs(x.raw-tick)<gap;
+  if(evs(t.ch).some(dup)||PEND.some(p=>p.ch===t.ch&&dup(p.ev)))return}
  const qt=q>1?Math.round(tick/q)*q%lt:Math.round(tick)%lt;
  const ev={tick:qt,raw:+tick.toFixed(2),n:h.n,vel:h.vel,dur:h.dur!==null?h.dur:(t.kind==="drum"?0:24)};h.ev=ev;
  const ss=SESS[sessKey(t.ch)];if(ss&&ss.length)ss[ss.length-1].push(ev);
@@ -428,11 +444,13 @@ async function drainHits(){
 }
 setInterval(()=>{if(mode==="rec")drainHits()},250);
 function release(pid){
- const h=held[pid];if(!h)return;h.el.classList.remove("on");delete held[pid];
- if(h.stop)h.stop();
- if(h.t.kind==="pitch"&&h.rt){
-  const dur=Math.max(12,Math.min(loopTicks(),Math.round((performance.now()-h.tp)/(beatSec()*1000/PPQ))));
-  if(h.ev){h.ev.dur=dur;recDirty=true}else h.dur=dur;
+ const g=held[pid];if(!g)return;g.el.classList.remove("on");delete held[pid];
+ for(const h of g.subs){
+  if(h.stop)h.stop();
+  if(h.t.kind==="pitch"&&h.rt){
+   const dur=Math.max(12,Math.min(loopTicks(),Math.round((performance.now()-h.tp)/(beatSec()*1000/PPQ))));
+   if(h.ev){h.ev.dur=dur;recDirty=true}else h.dur=dur;
+  }
  }
 }
 function nativeEvents(){
@@ -556,6 +574,7 @@ $("rq").onclick=()=>{
 };
 $("metro").onclick=()=>{metroOn=!metroOn;$("metro").classList.toggle("act",metroOn);rebuild()};
 $("cnt").onclick=()=>{cntOn=!cntOn;$("cnt").classList.toggle("act",cntOn)};
+$("ch").onclick=()=>{const t=T();t.chord=!t.chord;drawTracks();save();status(t.chord?"Acorde: una tecla toca el acorde completo (Do, Re m, Mi m, Fa, Sol, La m, Si dis)":"Acorde apagado: notas sueltas")};
 $("mu").onclick=()=>{const t=T();t.mute=!t.mute;rebuild();save()};
 $("un").onclick=()=>{const t=T(),k=sessKey(t.ch),s=(SESS[k]||[]).pop();if(!s){status("No hay nada que deshacer en "+t.name);return}
  SEC[secN].tr[t.ch]=evs(t.ch).filter(v=>!s.includes(v));PEND=PEND.filter(p=>!s.includes(p.ev));rebuild();save();status("Deshecha la última toma de "+t.name)};
@@ -589,11 +608,11 @@ $("sf2").onchange=async e=>{
 };
 
 /* ---------- Guardar lo grabado (solo las notas; el SF2 se carga de nuevo) ---------- */
-function save(){try{localStorage.setItem("est_proj4",JSON.stringify({bpm,secs:SEC,voices:Object.fromEntries(TRK.map(t=>[t.ch,t.pi>=0&&sfN?{bank:sfN.phdr[t.pi].bank,preset:sfN.phdr[t.pi].preset}:(savedVoices&&savedVoices[t.ch])||null])),mute:TRK.map(t=>t.mute),oct:TRK.map(t=>t.oct),kbp:TRK.map(t=>t.kbPos)}))}catch(x){}}
+function save(){try{localStorage.setItem("est_proj4",JSON.stringify({bpm,secs:SEC,voices:Object.fromEntries(TRK.map(t=>[t.ch,t.pi>=0&&sfN?{bank:sfN.phdr[t.pi].bank,preset:sfN.phdr[t.pi].preset}:(savedVoices&&savedVoices[t.ch])||null])),mute:TRK.map(t=>t.mute),oct:TRK.map(t=>t.oct),kbp:TRK.map(t=>t.kbPos),chord:TRK.map(t=>!!t.chord)}))}catch(x){}}
 try{
  const p=JSON.parse(localStorage.getItem("est_proj4")||"null");
  if(p){bpm=p.bpm||100;for(const n in p.secs)if(SEC[n]){SEC[n].bars=p.secs[n].bars||1;SEC[n].tr=p.secs[n].tr||{}}
-  savedVoices=p.voices||null;(p.mute||[]).forEach((m,i)=>{if(TRK[i])TRK[i].mute=!!m});(p.kbp||[]).forEach((o,i)=>{if(TRK[i]&&typeof o==="number")TRK[i].kbPos=o});(p.oct||[]).forEach((o,i)=>{if(TRK[i]&&o!==null&&o!==undefined&&TRK[i].kind==="pitch")TRK[i].oct=o})}
+  savedVoices=p.voices||null;(p.mute||[]).forEach((m,i)=>{if(TRK[i])TRK[i].mute=!!m});(p.chord||[]).forEach((c,i)=>{if(TRK[i]&&TRK[i].fn==="CHORDS")TRK[i].chord=!!c});(p.kbp||[]).forEach((o,i)=>{if(TRK[i]&&typeof o==="number")TRK[i].kbPos=o});(p.oct||[]).forEach((o,i)=>{if(TRK[i]&&o!==null&&o!==undefined&&TRK[i].kind==="pitch")TRK[i].oct=o})}
 }catch(x){}
 $("bpmTxt").textContent=bpm;
 drawSecs();drawLeds();fillVoices();buildSurface();drawTracks();
