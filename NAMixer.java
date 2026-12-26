@@ -38,7 +38,16 @@ public class NAMixer {
   private void logHit(int rt) { logHit(rt, 0); }
   private void logHit(int rt, int extraFrames) {
     if (rt <= 0) return;
-    int pos = (sqRun && sqCountLeft == 0 && sqWait <= 0 && sqLen > 0) ? (sqPos + extraFrames) % sqLen : -1;
+    int pos = -1;
+    if (sqRun && sqLen > 0) {
+      if (sqCountLeft == 0 && sqWait <= 0) pos = (sqPos + extraFrames) % sqLen;
+      else {
+        /* antes del tiempo 1 (cuenta o espera): se anota cuantos cuadros faltaban para que empiece el bucle,
+           como -(faltan+1), para que un golpe un poco adelantado no se pierda. -1 sigue siendo "sin bucle". */
+        long rem = (long) Math.max(0, sqWait) + (long) sqCountLeft * sqBeatFrames - (sqCountLeft > 0 ? sqBeatPos : 0) - extraFrames;
+        pos = rem > 0 ? (int) (-(rem + 1)) : (int) (-rem % sqLen);   /* rem<=0: el golpe ya cae dentro del bucle */
+      }
+    }
     hits.add(new int[] { rt, pos, sqLen });
     while (hits.size() > 512) hits.poll();
   }

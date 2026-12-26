@@ -472,8 +472,14 @@ async function drainHits(){
  try{
   const r=await NAX.plug().takeHits(),a=(r&&r.h)||[];
   for(let i=0;i+2<a.length;i+=3){
-   const h=HITS[a[i]];delete HITS[a[i]];if(!h||a[i+1]<0||a[i+2]<=0)continue;   /* -1 = fue durante la cuenta */
-   addHit(h,a[i+1]/a[i+2]*loopTicks());
+   const h=HITS[a[i]];delete HITS[a[i]];if(!h||a[i+1]===-1||a[i+2]<=0)continue;   /* -1 = no había bucle */
+   let p=a[i+1];
+   if(p<-1){   /* cayó antes del tiempo 1: si fue un poco adelantado cuenta como el final del compás (se acomoda al 1); si fue tocar durante la cuenta, se ignora */
+    const early=(-p-1)/(NAX.info?NAX.info.sr:48000)*1000;
+    if(early>beatSec()*1000*0.25)continue;
+    p=a[i+2]+p+1;
+   }
+   addHit(h,p/a[i+2]*loopTicks());
   }
  }catch(e){}
 }
