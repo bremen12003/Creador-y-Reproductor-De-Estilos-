@@ -77,6 +77,10 @@ select.bl{border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-weig
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:8px;border-radius:99px;outline:none;margin:0;background:linear-gradient(90deg,var(--lime),var(--yel),var(--org)) 0/var(--p,0%) 100% no-repeat,#08170e;box-shadow:inset 0 1px 3px #000c}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#ffd9a8 40%,var(--org));box-shadow:0 2px 0 #7a3a00,0 0 10px #ff8a1f99}
 .status{font-size:11px;color:var(--mut);text-align:center;min-height:14px;line-height:14px;flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.status.warn{color:var(--yel)}
+#exp{position:fixed;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:60;background:#0b1f13;border:1px solid var(--org);border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.5;color:var(--txt);box-shadow:0 8px 30px #000c;display:none;max-height:80vh;overflow-y:auto}
+#exp>b{color:var(--yel);font-size:13px}#exp small{display:block;color:var(--mut);font-size:10px;margin-top:6px}
+.expr{display:flex;gap:6px;margin-top:8px}.expb{flex:1;height:40px;display:flex;align-items:center;justify-content:center;font-size:13px;border-radius:10px}
+#styName{flex:1;min-width:0;height:40px;border-radius:10px;border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-size:14px;text-align:center;padding:0 8px;font-family:inherit;text-transform:uppercase}
 #diag{position:fixed;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:50;background:#0b1f13;border:1px solid var(--yel);border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.5;color:var(--txt);box-shadow:0 8px 30px #000c;display:none;white-space:pre-wrap}
 #diag b{color:var(--yel)}#diag small{display:block;color:var(--mut);font-size:10px;margin-top:4px}
 @media(max-height:680px){.tk{height:40px}.tbtn,.step{height:40px}.tbtn{width:40px}}
@@ -84,7 +88,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 </head>
 <body>
 <div class="app">
-  <div class="top"><b>VERSATILIDAD MUSICAL · ESTILOS</b><button class="b3 lat" id="latBtn">⏳</button></div>
+  <div class="top"><b>VERSATILIDAD MUSICAL · ESTILOS</b><div style="display:flex;gap:6px;flex:none"><button class="b3 lat" id="expBtn" aria-label="Exportar a .sty" style="padding:0 11px;font-size:13px">💾</button><button class="b3 lat" id="latBtn">⏳</button></div></div>
   <div class="hdr">
     <label class="chip" id="sf2Box"><input id="sf2" type="file"><i>◉</i><span id="sf2Name">Cargar SF2 (uno para todo)</span></label>
     <button class="b3 bl" id="barsBtn">Compases 1</button>
@@ -113,8 +117,14 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
   <div class="panel foot">
     <label for="vel">Fuerza</label><input id="vel" type="range" min="30" max="127" value="100">
     <label for="vol">Volumen</label><input id="vol" type="range" min="0" max="100" value="60">
-    <label for="adj">Ajuste ms</label><input id="adj" type="number" value="0" step="5"><span class="pos" id="pos"></span><button class="b3 tg" id="ov" style="height:30px;font-size:11px">Sumar vueltas</button>
+    <label for="adj" id="adjL">Ajuste fino ms</label><input id="adj" type="number" value="0" step="5"><span class="pos" id="pos"></span><button class="b3 tg" id="ov" style="height:30px;font-size:11px">Sumar vueltas</button>
   </div>
+  <div id="exp"><b>Exportar a .sty</b>
+  <div id="expInfo"></div>
+  <div class="expr"><label class="b3 expb" for="moldFile">1 · Elegir molde .sty</label><input type="file" id="moldFile" style="display:none"><input id="styName" value="CUMBIA" maxlength="20" aria-label="Nombre del estilo"></div>
+  <div class="expr"><button class="b3 expb" id="expGo">2 · Exportar</button><button class="b3 expb" id="expX">Cerrar</button></div>
+  <small>El molde es uno de tus estilos: de él salen la cabecera, el CASM y los bloques extra. Lo grabado va en los canales 9-16.</small>
+</div>
   <div id="diag" role="status"></div>
   <div class="status" id="status">Carga un SF2 y empieza a grabar.</div>
 </div>
@@ -286,6 +296,29 @@ let secN="Main A",ti=0,bpm=100,mode="stop",t0=0,lastFlush=-1,seq=0,metroOn=true,
 const S=()=>SEC[secN],T=()=>TRK[ti];
 const evs=(ch,sn)=>{const s=SEC[sn||secN];return s.tr[ch]||(s.tr[ch]=[])};
 const SESS={};const sessKey=ch=>secN+":"+ch;
+/* Corrección automática: al terminar una toma se mide cuánto tocaste tarde o temprano (por pad) y se recuerda para la siguiente */
+let LEARN={},fixInfo="";
+try{LEARN=JSON.parse(localStorage.getItem("est_learn11")||"{}")||{}}catch(e){LEARN={}}
+const gkey=(t,n)=>t.kind==="drum"?t.ch+":"+n:""+t.ch;
+const saveLearn=()=>{try{localStorage.setItem("est_learn11",JSON.stringify(LEARN))}catch(e){}};
+function autoFix(tr){
+ fixInfo="";if(!tr||qz<=1)return;
+ const arr=(SESS[sessKey(tr.ch)]||[]).slice(-1)[0]||[];if(!arr.length)return;
+ const lt=loopTicks(),q=qz,msT=beatSec()*1000/PPQ,groups={},parts=[];
+ for(const v of arr){const k=gkey(tr,v.n);(groups[k]=groups[k]||[]).push(v)}
+ for(const k in groups){
+  const g=groups[k];if(g.length<3)continue;
+  let c=0,sn=0;for(const v of g){const e=v.raw-Math.round(v.raw/q)*q,ang=e/q*2*Math.PI;c+=Math.cos(ang);sn+=Math.sin(ang)}
+  c/=g.length;sn/=g.length;if(Math.hypot(c,sn)<0.5)continue;       /* muy irregular: no se confía */
+  const bias=Math.atan2(sn,c)/(2*Math.PI)*q,bms=bias*msT;
+  for(const v of g)v.tick=(((Math.round((v.raw-bias)/q)*q)%lt)+lt)%lt;
+  LEARN[k]=Math.max(-150,Math.min(150,(LEARN[k]||0)-bms*0.8));
+  if(Math.abs(bms)>=4)parts.push((tr.kind==="drum"?(DRN[g[0].n]||"Golpe"):tr.name)+" "+(bms>0?"+":"−")+Math.abs(Math.round(bms))+" ms");
+ }
+ const seen=new Set();SEC[secN].tr[tr.ch]=evs(tr.ch).filter(v=>{const k=v.n+":"+v.tick;if(seen.has(k))return false;seen.add(k);return true});
+ saveLearn();
+ if(parts.length)fixInfo="Corregí solo: "+parts.join(" · ")+" (tocaste "+(parts.some(x=>x.includes("+"))?"tarde":"temprano")+")";
+}
 let PEND=[],addPass=false,recLoop=0,ending=false;
 const beatSec=()=>60/bpm,curLoopMs=()=>mode==="cal"?beatSec()*4000:loopSec()*1000,loopTicks=()=>S().bars*4*PPQ,loopSec=()=>S().bars*4*beatSec(),adj=()=>+$("adj").value||0,velocity=()=>+$("vel").value;
 const MASTER=()=>(+$("vol").value/100)*0.9;
@@ -421,7 +454,7 @@ function press(pid,el,ts){
 /* un golpe grabado: se acomoda a la cuadrícula y entra al bucle */
 function addHit(h,tick){
  const t=h.t,lt=loopTicks(),q=qz;
- tick=(((tick+adj()*PPQ/(beatSec()*1000))%lt)+lt)%lt;
+ tick=(((tick+(adj()+(LEARN[gkey(t,h.n)]||0))*PPQ/(beatSec()*1000))%lt)+lt)%lt;   /* ajuste fino + lo que aprendió de tus tomas anteriores */
  const qt=q>1?Math.round(tick/q)*q%lt:Math.round(tick)%lt;
  /* el mismo golpe en la misma posición ya cuantizada no se vuelve a meter (así las vueltas no se amontonan) */
  if(evs(t.ch).some(x=>x.n===h.n&&x.tick===qt)||PEND.some(p=>p.ch===t.ch&&p.ev.n===h.n&&p.ev.tick===qt))return;
@@ -491,7 +524,8 @@ async function stopAll(silent){
  for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];
  const was=mode;mode="stop";calTaps=[];setBtn();
  document.querySelectorAll(".led.on").forEach(x=>x.classList.remove("on"));$("pos").textContent="";
- recDirty=false;if(!silent){rebuild();save();if(was!=="stop")status("Detenido")}else save();
+ recDirty=false;if(wasRec&&!silent)autoFix(takeTrack);
+ if(!silent){rebuild();save();if(was!=="stop")status("Detenido")}else save();
  if(wasRec&&takeTrack&&!silent)showDiag(takeTrack);
 }
 function setBtn(){$("rec").classList.toggle("on",mode==="rec");$("play").classList.toggle("on",mode!=="stop");$("play").textContent=mode==="stop"?"▶":"❚❚"}
@@ -500,7 +534,7 @@ async function endTake(){
  if(ending||mode!=="rec")return;ending=true;
  await drainHits();await new Promise(r=>setTimeout(r,300));await drainHits();
  if(mode!=="rec"){ending=false;return}
- mode="play";flushTake();save();setBtn();ending=false;status("▶ "+secN+" en bucle");showDiag(takeTrack);
+ mode="play";flushTake();autoFix(takeTrack);rebuild();save();setBtn();ending=false;status("▶ "+secN+" en bucle");showDiag(takeTrack);
 }
 $("rec").onclick=()=>{
  if(mode==="rec"){endTake();return}
@@ -551,6 +585,7 @@ function showDiag(tr){
   const gap=[];for(let i=1;i<r.length;i++)gap.push((r[i].raw-r[i-1].raw)*msT);
   txt+="Desvío contra la cuadrícula (ms): "+dev.slice(0,14).map(sg).join("  ")+"\n";
   if(gap.length)txt+="Separación entre golpes (ms): "+gap.slice(0,14).map(x=>Math.round(x)).join("  ")+"\n";
+  if(fixInfo)txt+=fixInfo+"\n";
   txt+="Tempo "+bpm+": un tiempo = "+Math.round(beatSec()*1000)+" ms";
  }
  txt+="<small>toca para cerrar</small>";
@@ -583,6 +618,7 @@ $("rq").onclick=()=>{
 $("metro").onclick=()=>{metroOn=!metroOn;$("metro").classList.toggle("act",metroOn);rebuild()};
 $("cnt").onclick=()=>{cntOn=!cntOn;$("cnt").classList.toggle("act",cntOn)};
 $("ch").onclick=()=>{const t=T();t.chord=!t.chord;drawTracks();save();status(t.chord?"Acorde: una tecla toca el acorde completo (Do, Re m, Mi m, Fa, Sol, La m, Si dis)":"Acorde apagado: notas sueltas")};
+$("adjL").onclick=e=>{e.preventDefault();if(confirm("¿Olvidar las correcciones aprendidas de tus tomas?")){LEARN={};saveLearn();status("Correcciones aprendidas borradas")}};
 $("ov").onclick=()=>{addPass=!addPass;$("ov").classList.toggle("act",addPass);status(addPass?"Sumar vueltas: sigue grabando vuelta tras vuelta hasta que le des ●":"Una vuelta por toma: graba un compás y se detiene solo")};
 $("mu").onclick=()=>{const t=T();t.mute=!t.mute;rebuild();save()};
 $("un").onclick=()=>{const t=T(),k=sessKey(t.ch),s=(SESS[k]||[]).pop();if(!s){status("No hay nada que deshacer en "+t.name);return}
@@ -615,6 +651,248 @@ $("sf2").onchange=async e=>{
   fillVoices();status("Cargando voces…");await preload(T());rebuild();status("SF2 listo. Elige pista y toca ● para grabar.");
  }catch(err){console.error(err);status("Error al leer el SF2: "+(err&&err.message||err),true);sfN=null;$("sf2Name").textContent="Cargar SF2 (uno para todo)"}
 };
+
+/*EXPORT-START*/
+/* ---------- Exportar a .sty: se usa un estilo tuyo como molde ----------
+   Del molde se conserva la cabecera (ajustes del teclado, SFF1/SFF2, sysex) y los bloques extra (OTSc...).
+   Se escriben de nuevo: el tempo, las voces de los canales 9-16, las secciones con lo que grabaste y el CASM
+   (con una entrada por cada canal grabado en cada sección, copiada de las entradas del molde). */
+const STY_SEC={"Fill AA":"Fill In AA","Fill BB":"Fill In BB","Fill CC":"Fill In CC","Fill DD":"Fill In DD"};
+const styName=sn=>STY_SEC[sn]||sn;
+const CASM_NAME={8:"Rhythm1",9:"Rhythm2",10:"Bass",11:"Chord1",12:"Chord2",13:"Pad",14:"Phrase1",15:"Phrase2"};
+const CASM_ROLE=ch=>ch<=9?"drum":ch===10?"bass":ch<=13?"chord":"phrase";
+const u32=n=>[(n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255];
+const ascii=s=>Array.from(s,c=>c.charCodeAt(0)&127);
+const vlqB=n=>{const b=[n&127];while((n=Math.floor(n/128))>0)b.unshift((n&127)|128);return b};
+function readEvents(a,s,e){
+ const out=[];let p=s,t=0,run=0;
+ const vlq=()=>{let n=0,b;do{b=a[p++];n=n*128+(b&127)}while((b&128)&&p<e);return n};
+ while(p<e){
+  t+=vlq();if(p>=e)break;
+  let st=a[p];if(st<128)st=run;else{p++;if(st<0xF0)run=st}
+  if(st===0xFF){const ty=a[p++],n=vlq(),d=a.slice(p,p+n);p+=n;out.push({t,m:1,ty,d})}
+  else if(st===0xF0||st===0xF7){const n=vlq(),d=a.slice(p,p+n);p+=n;out.push({t,x:1,st,d})}
+  else{const k=st&0xF0,d1=a[p++],d2=(k===0xC0||k===0xD0)?0:a[p++];out.push({t,c:1,st,k,ch:st&15,d1,d2})}
+ }
+ return out;
+}
+const evBytes=e=>e.m?[0xFF,e.ty,...vlqB(e.d.length),...e.d]:e.x?[e.st,...vlqB(e.d.length),...e.d]:((e.k===0xC0||e.k===0xD0)?[e.st,e.d1]:[e.st,e.d1,e.d2]);
+const isSecMark=e=>e.m&&e.ty===6&&/^(Intro|Main|Fill|Ending)/i.test(String.fromCharCode(...e.d).trim());
+
+function parseMold(buf){
+ const a=new Uint8Array(buf),dv=new DataView(buf);
+ const tg=p=>String.fromCharCode(a[p],a[p+1],a[p+2],a[p+3]);
+ if(a.length<22||tg(0)!=="MThd")throw new Error("Ese archivo no es un estilo (.sty)");
+ const hl=dv.getUint32(4),fmt=dv.getUint16(8),nt=dv.getUint16(10),div=dv.getUint16(12);
+ if(div&0x8000)throw new Error("El molde usa tiempo SMPTE, no sirve");
+ if(fmt!==0||nt!==1)throw new Error("El molde debe ser un .sty normal (un solo track)");
+ let pos=8+hl,trk=null;const tail=[];
+ while(pos+8<=a.length){
+  if(!/^[A-Za-z0-9 ]{4}$/.test(tg(pos))){pos++;continue}       /* byte suelto entre bloques */
+  const t=tg(pos),len=dv.getUint32(pos+4),end=Math.min(pos+8+len,a.length);
+  if(t==="MTrk"&&!trk)trk={s:pos+8,e:end};else tail.push({tag:t,s:pos,e:end});
+  pos+=8+len;
+ }
+ if(!trk)throw new Error("El molde no tiene datos de ritmo");
+ const evts=readEvents(a,trk.s,trk.e);
+ let first=Infinity;for(const e of evts)if(isSecMark(e)&&e.t<first)first=e.t;
+ const head=evts.filter(e=>e.t<first&&!(e.m&&e.ty===0x2F));
+ const fmtMark=head.filter(e=>e.m&&e.ty===6).map(e=>String.fromCharCode(...e.d).trim()).find(x=>/^SFF[12]$/i.test(x))||"?";
+ /* CASM del molde: las entradas por canal sirven de modelo */
+ const tpls=[];let hasCASM=false;
+ for(const c of tail){
+  if(c.tag!=="CASM")continue;hasCASM=true;
+  let p=c.s+8;
+  while(p+8<=c.e){
+   const st=tg(p),sl=dv.getUint32(p+4);
+   if(st==="CSEG"){
+    let q=p+8;const e2=Math.min(p+8+sl,c.e);let names=[];const ent=[];
+    while(q+8<=e2){
+     const tt=tg(q),tl=dv.getUint32(q+4),body=a.slice(q+8,Math.min(q+8+tl,e2));
+     if(tt==="Sdec")names=String.fromCharCode(...body).replace(/\0/g,"").split(",").map(x=>x.trim()).filter(Boolean);
+     else if((tt==="Ctab"||tt==="Ctb2")&&body.length>=12)ent.push({tag:tt,body});
+     q+=8+tl;
+    }
+    for(const x of ent)tpls.push({names,tag:x.tag,body:x.body});
+   }
+   p+=8+sl;
+  }
+ }
+ return {a,div,head,first,tail,tpls,hasCASM,fmt:fmtMark,
+  chans:[...new Set(tpls.map(t=>t.body[9]))].sort((x,y)=>x-y)};
+}
+/* modelo de entrada CASM para un canal y una sección */
+function casmTpl(M,dst,sec){
+ const grp=s=>(/^(Intro|Main|Fill|Ending)/i.exec(s)||[""])[0].toLowerCase();
+ const pick=ch=>{
+  const c=M.tpls.filter(t=>t.body[9]===ch);if(!c.length)return null;
+  return c.find(t=>t.names.includes(sec))||c.find(t=>t.names.some(n=>grp(n)===grp(sec)))||c[0];
+ };
+ let t=pick(dst);
+ if(!t){const role=CASM_ROLE(dst),order={drum:[8,9],bass:[10],chord:[11,12,13,14,15],phrase:[15,14,11,12,13]}[role];
+  for(const ch of order){if(ch!==dst&&(t=pick(ch)))break}}
+ if(!t)return null;
+ const b=Uint8Array.from(t.body);b[0]=dst;b[9]=dst;
+ const nm=(CASM_NAME[dst]+"        ").slice(0,8);for(let i=0;i<8;i++)b[1+i]=nm.charCodeAt(i);
+ return {tag:t.tag,body:b};
+}
+function voiceOf(t){
+ if(sfN&&t.pi>=0&&sfN.phdr[t.pi])return {bank:sfN.phdr[t.pi].bank,prog:sfN.phdr[t.pi].preset};
+ const sv=savedVoices&&savedVoices[t.ch];if(sv)return {bank:sv.bank,prog:sv.preset};
+ return {bank:t.kind==="drum"?128:0,prog:t.prog||0};
+}
+
+function buildSty(M,name){
+ const D=M.div,f=D/PPQ,rd=x=>Math.max(0,Math.round(x*f)),bar=4*D;
+ const base=(isFinite(M.first)&&M.first>0)?M.first:bar;
+ const out=[],warn=[],used=new Set();let notes=0;
+ const pushAll=(dst,src)=>{for(let i=0;i<src.length;i++)dst.push(src[i])};
+ const add=(t,ord,e)=>out.push({t,ord,i:out.length,e});
+ /* --- secciones --- */
+ let cur=base;const secInfo=[];
+ for(const sn of SECN){
+  const S=SEC[sn],len=S.bars*bar,chs=[];
+  const items=[];
+  for(const t of TRK){
+   if(t.mute)continue;const a=evs(t.ch,sn);if(!a.length)continue;
+   chs.push(t);
+   for(const v of a){
+    if(v.tick<0||v.tick*f>=len)continue;
+    const on=rd(v.tick),dur=t.kind==="drum"?Math.round(D/8):Math.max(Math.round(D/32),rd(v.dur||24));
+    items.push({ch:t.ch,n:v.n,v:Math.max(1,Math.min(127,v.vel|0)),on,off:Math.min(len,on+dur)});
+   }
+  }
+  if(!items.length)continue;
+  /* una misma nota que se repite no debe quedar debajo de la anterior: se corta justo antes de la siguiente */
+  const by={};for(const it of items)(by[it.ch*128+it.n]=by[it.ch*128+it.n]||[]).push(it);
+  const keep=[];
+  for(const k in by){
+   const l=by[k].sort((x,y)=>x.on-y.on);
+   for(let i=0;i<l.length;i++){
+    if(i+1<l.length&&l[i+1].on===l[i].on)continue;           /* doble golpe en el mismo instante: queda uno */
+    if(i+1<l.length&&l[i].off>l[i+1].on)l[i].off=l[i+1].on;
+    if(l[i].off<=l[i].on)l[i].off=Math.min(len,l[i].on+1);
+    keep.push(l[i]);
+   }
+  }
+  add(cur,1,{m:1,ty:6,d:Uint8Array.from(ascii(styName(sn)))});
+  for(const it of keep){
+   add(cur+it.on,3,{c:1,st:0x90|it.ch,k:0x90,ch:it.ch,d1:it.n,d2:it.v});
+   add(cur+it.off,0,{c:1,st:0x80|it.ch,k:0x80,ch:it.ch,d1:it.n,d2:0});
+   notes++;
+  }
+  chs.forEach(t=>used.add(t.ch));
+  secInfo.push({name:styName(sn),chs:chs.map(t=>t.ch),bars:S.bars,start:cur});
+  cur+=len;
+ }
+ if(!secInfo.length)throw new Error("No hay nada grabado para exportar");
+ /* --- cabecera del molde (el tempo, el compás y las voces de los canales usados se escriben de nuevo) --- */
+ let hadTempo=false,hadTs=false;
+ for(const e of M.head){
+  if(e.m&&e.ty===0x51){add(e.t,2,{m:1,ty:0x51,d:Uint8Array.from(u32(Math.round(60000000/bpm)).slice(1))});hadTempo=true;continue}
+  if(e.m&&e.ty===0x58){add(e.t,2,{m:1,ty:0x58,d:Uint8Array.from([4,2,24,8])});hadTs=true;continue}
+  if(e.m&&e.ty===0x03){const nm=(name.toUpperCase()+".STY").padEnd(32," ").slice(0,32);add(e.t,2,{m:1,ty:3,d:Uint8Array.from(ascii(nm))});continue}
+  if(e.c&&(e.k===0x90||e.k===0x80))continue;            /* sin notas en la cabecera */
+  if(e.c&&used.has(e.ch)&&((e.k===0xB0&&(e.d1===0||e.d1===32))||e.k===0xC0))continue;   /* las voces de los canales usados van de nuevo */
+  add(e.t,2,e);
+ }
+ if(!hadTempo)add(0,2,{m:1,ty:0x51,d:Uint8Array.from(u32(Math.round(60000000/bpm)).slice(1))});
+ if(!hadTs)add(0,2,{m:1,ty:0x58,d:Uint8Array.from([4,2,24,8])});
+ /* --- voces de los canales 9-16 que se usaron --- */
+ const voices=[];
+ for(const t of TRK){
+  if(!used.has(t.ch))continue;
+  const v=voiceOf(t),drum=t.kind==="drum";
+  add(0,2,{c:1,st:0xB0|t.ch,k:0xB0,ch:t.ch,d1:0,d2:drum?127:0});
+  add(0,2,{c:1,st:0xB0|t.ch,k:0xB0,ch:t.ch,d1:32,d2:0});
+  add(0,2,{c:1,st:0xC0|t.ch,k:0xC0,ch:t.ch,d1:Math.max(0,Math.min(127,v.prog)),d2:0});
+  voices.push(t.name+" → "+(drum?"kit ":"voz ")+v.prog);
+ }
+ add(cur,4,{m:1,ty:0x2F,d:new Uint8Array(0)});
+ out.sort((x,y)=>x.t-y.t||x.ord-y.ord||x.i-y.i);
+ const trk=[];let last=0;
+ for(const o of out){pushAll(trk,vlqB(o.t-last));pushAll(trk,evBytes(o.e));last=o.t}
+ /* --- CASM nuevo: una sección por cada sección escrita, con todos sus canales --- */
+ if(!M.hasCASM)throw new Error("El molde no trae CASM; elige otro estilo tuyo como molde");
+ const cseg=[];let sinTpl=new Set();
+ for(const s of secInfo){
+  const sd=ascii(s.name),parts=[...ascii("Sdec"),...u32(sd.length),...sd];
+  for(const ch of s.chs){
+   const t=casmTpl(M,ch,s.name);if(!t){sinTpl.add(ch);continue}
+   parts.push(...ascii(t.tag),...u32(t.body.length),...t.body);
+  }
+  cseg.push(...ascii("CSEG"),...u32(parts.length),...parts);
+ }
+ if(sinTpl.size)warn.push("El molde no tiene modelo CASM para: "+[...sinTpl].map(c=>CASM_NAME[c]).join(", ")+" (esas pistas quedan mudas en el teclado)");
+ const casm=[...ascii("CASM"),...u32(cseg.length),...cseg];
+ /* --- archivo final --- */
+ const file=[...ascii("MThd"),...u32(6),0,0,0,1,(D>>8)&255,D&255,...ascii("MTrk"),...u32(trk.length)];
+ pushAll(file,trk);
+ for(const c of M.tail){
+  if(c.tag==="CASM")pushAll(file,casm);
+  else pushAll(file,M.a.subarray(c.s,c.e));
+ }
+ return {bytes:Uint8Array.from(file),notes,sections:secInfo,voices,warn,end:cur};
+}
+/* se vuelve a leer el archivo recién hecho para comprobar que quedó bien */
+function verifySty(bytes,exp){
+ const a=bytes,dv=new DataView(a.buffer,a.byteOffset,a.byteLength);
+ const tg=p=>String.fromCharCode(a[p],a[p+1],a[p+2],a[p+3]);
+ if(tg(0)!=="MThd"||dv.getUint16(8)!==0||dv.getUint16(10)!==1)throw new Error("Revisión: cabecera MIDI mala");
+ let pos=14;if(tg(pos)!=="MTrk")throw new Error("Revisión: falta el track");
+ const len=dv.getUint32(pos+4);if(pos+8+len>a.length)throw new Error("Revisión: el track no cabe en el archivo");
+ const evts=readEvents(a,pos+8,pos+8+len);
+ const marks=evts.filter(isSecMark).map(e=>String.fromCharCode(...e.d));
+ let on=0,off=0;for(const e of evts){if(e.c&&e.k===0x90&&e.d2>0)on++;if(e.c&&e.k===0x80)off++}
+ const eot=evts[evts.length-1];
+ if(!(eot&&eot.m&&eot.ty===0x2F&&eot.t===exp.end))throw new Error("Revisión: el final del track no coincide");
+ if(on!==exp.notes||off!==exp.notes)throw new Error("Revisión: notas "+on+"/"+off+" y se esperaban "+exp.notes);
+ if(marks.join("|")!==exp.sections.map(s=>s.name).join("|"))throw new Error("Revisión: las secciones no coinciden");
+ pos+=8+len;let casmSecs=0;
+ while(pos+8<=a.length){const t=tg(pos),l=dv.getUint32(pos+4);
+  if(t==="CASM"){let p=pos+8;const e=pos+8+l;while(p+8<=e){if(tg(p)==="CSEG")casmSecs++;p+=8+dv.getUint32(p+4)}}
+  pos+=8+l}
+ if(casmSecs!==exp.sections.length)throw new Error("Revisión: el CASM trae "+casmSecs+" secciones y se esperaban "+exp.sections.length);
+ return {notes:on,sections:marks.length,casm:casmSecs};
+}
+
+/* ---------- Pantalla de exportar ---------- */
+let MOLD=null,moldName="";
+function b64enc(u){let s="";for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)}
+function b64dec(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+function moldLine(){
+ if(!MOLD)return "Molde: <b>ninguno</b>. Elige uno de tus estilos .sty (de preferencia uno SFF2 con CASM).";
+ return "Molde: <b>"+moldName+"</b> · "+MOLD.fmt+" · CASM "+(MOLD.hasCASM?"✓":"✗")+" · canales con modelo: "+(MOLD.chans.map(c=>c+1).join(", ")||"ninguno");
+}
+function drawExp(msg){$("expInfo").innerHTML=moldLine()+(msg?"<br>"+msg:"");$("expGo").disabled=!MOLD;$("expGo").style.opacity=MOLD?1:.45}
+try{const m=JSON.parse(localStorage.getItem("est_mold12")||"null");if(m&&m.b64){const u=b64dec(m.b64);MOLD=parseMold(u.buffer);moldName=m.name||"molde.sty"}}catch(e){MOLD=null}
+try{const n=localStorage.getItem("est_styname12");if(n)$("styName").value=n}catch(e){}
+$("expBtn").onclick=()=>{drawExp("");$("exp").style.display="block"};
+$("expX").onclick=()=>{$("exp").style.display="none"};
+$("moldFile").onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{
+  const buf=await file.arrayBuffer();MOLD=parseMold(buf);moldName=file.name;
+  try{localStorage.setItem("est_mold12",JSON.stringify({name:file.name,b64:b64enc(new Uint8Array(buf))}))}catch(x){}
+  drawExp(MOLD.hasCASM?"Molde listo.":"<span style='color:var(--org)'>Este molde no trae CASM: no sirve.</span>");
+ }catch(err){MOLD=null;drawExp("<span style='color:var(--org)'>"+(err.message||err)+"</span>")}
+ e.target.value="";
+};
+$("expGo").onclick=()=>{
+ try{
+  const nm=($("styName").value||"CUMBIA").replace(/[^A-Za-z0-9 _-]/g,"").trim().slice(0,20)||"CUMBIA";
+  try{localStorage.setItem("est_styname12",nm)}catch(x){}
+  const r=buildSty(MOLD,nm),v=verifySty(r.bytes,r);
+  const blob=new Blob([r.bytes],{type:"application/octet-stream"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download=nm+".sty";document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},4000);
+  const muted=TRK.filter(t=>t.mute&&SECN.some(sn=>evs(t.ch,sn).length)).map(t=>t.name);
+  drawExp("<b>"+nm+".sty</b> listo ("+Math.round(r.bytes.length/1024*10)/10+" KB): "+v.sections+" secciones, "+v.notes+" notas, CASM "+v.casm+" ✓ (revisado al releerlo)<br>"+
+   "Secciones: "+r.sections.map(s=>s.name+" ("+s.bars+")").join(", ")+"<br>Voces: "+r.voices.join(" · ")+
+   (muted.length?"<br>Pistas silenciadas que no se exportaron: "+muted.join(", "):"")+(r.warn.length?"<br><span style='color:var(--org)'>"+r.warn.join("<br>")+"</span>":""));
+  status(nm+".sty exportado");
+ }catch(err){console.error(err);drawExp("<span style='color:var(--org)'>No se pudo exportar: "+(err.message||err)+"</span>")}
+};
+/*EXPORT-END*/
 
 /* ---------- Guardar lo grabado (solo las notas; el SF2 se carga de nuevo) ---------- */
 function save(){try{localStorage.setItem("est_proj4",JSON.stringify({bpm,secs:SEC,voices:Object.fromEntries(TRK.map(t=>[t.ch,t.pi>=0&&sfN?{bank:sfN.phdr[t.pi].bank,preset:sfN.phdr[t.pi].preset}:(savedVoices&&savedVoices[t.ch])||null])),mute:TRK.map(t=>t.mute),oct:TRK.map(t=>t.oct),kbp:TRK.map(t=>t.kbPos),chord:TRK.map(t=>!!t.chord)}))}catch(x){}}

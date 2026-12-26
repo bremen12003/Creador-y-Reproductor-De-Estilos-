@@ -174,6 +174,7 @@ public class NAMixer {
       if (st == null) { st = new Strip(sr); strips[c.key] = st; }
       st.setParams(c.vol, c.eqL, c.eqM, c.eqH, c.rv);
       int w1 = waitFrames(c, blockNs);
+      choke(c.key, w1);
       startVoice(s, st, c.vid, 1f, c.rel, w1);
       logHit(c.rt, w1);
     } else if (c.type == 2) {
@@ -193,12 +194,32 @@ public class NAMixer {
     }
   }
 
+  /** Grupos de corte (como una bateria de verdad): dentro de un grupo, un golpe calla a los demas.
+   *  Hi-hat cerrado/pedal/abierto, silbato corto/largo, guiro corto/largo, cuica muda/abierta, triangulo mudo/abierto. */
+  private static final int[][] CHOKE = { {42, 44, 46}, {71, 72}, {73, 74}, {78, 79}, {80, 81} };
+  /** key = nota que acaba de entrar, wait = cuadros (dentro de este bloque) hasta que suena. Las voces del mismo grupo se desvanecen justo en ese instante. */
+  private void choke(int key, int wait) {
+    int[] grp = null;
+    for (int[] g : CHOKE) for (int k : g) if (k == key) grp = g;
+    if (grp == null) return;
+    for (int i = 0; i < MAXV; i++) {
+      Voice v = voices[i];
+      if (!v.active || v.pitched || v.fadeLeft >= 0 || v.cutIn >= 0) continue;
+      int vk = v.vid >= 100000 ? v.vid - 100000 : v.vid;   // en vivo el vid es la nota; del secuenciador, 100000 + nota
+      if (vk == key) continue;                              // la misma nota se vuelve a golpear, no se calla a si misma
+      boolean in = false;
+      for (int k : grp) if (k == vk) in = true;
+      if (!in || v.wait > wait) continue;
+      v.cutIn = Math.max(0, wait - v.wait);
+    }
+  }
+
   private void startVoice(float[][] s, Strip st, int vid, float gain, float rel, int wait) {
     Voice v = pickVoice();
     v.l = s[0]; v.r = s[1]; v.len = s[0].length; v.pos = 0; v.gain = gain; v.pitched = false;
     v.limit = (rel > 0 && rel < 0.99f) ? Math.max(1, (int) (v.len * rel)) : v.len;
     v.wait = wait;
-    v.fadeLeft = -1; v.vid = vid; v.strip = st; v.active = true; v.order = ++vRound;
+    v.fadeLeft = -1; v.cutIn = -1; v.vid = vid; v.strip = st; v.active = true; v.order = ++vRound;
   }
 
   /** Nota con tono: rate = velocidad de lectura, dur = segundos que se sostiene, ls/le = loop en segundos (0 = sin loop). */
@@ -215,7 +236,7 @@ public class NAMixer {
     v.hold = Math.max(1, (int) Math.round(durSec * sr));
     v.relFrames = Math.max(8, (int) (sr * 0.10));
     v.limit = v.len; v.wait = wait;
-    v.fadeLeft = -1; v.vid = vid; v.strip = st; v.active = true; v.order = ++vRound;
+    v.fadeLeft = -1; v.cutIn = -1; v.vid = vid; v.strip = st; v.active = true; v.order = ++vRound;
   }
 
   private void startClick(boolean accent, int wait) {
@@ -274,6 +295,10 @@ public class NAMixer {
           v.fpos += v.rate;
           if (v.le > 0 && v.fpos >= v.le) v.fpos -= (v.le - v.ls);
           continue;
+        }
+        if (v.cutIn >= 0) {   // corte de grupo: a partir de aqui se desvanece en 5 ms
+          if (v.cutIn == 0) { if (v.fadeLeft < 0) { int f5 = Math.max(8, (int) (sr * 0.005)); v.fadeLeft = f5; v.fadeLen = f5; } v.cutIn = -1; }
+          else v.cutIn--;
         }
         if (v.pos >= v.limit || v.pos >= v.len) { v.active = false; break; }
         float g = v.gain;
@@ -393,6 +418,7 @@ public class NAMixer {
       int key = 128 + (sqKey[i] & 127);
       Strip st = strips[key];
       if (st == null) { st = new Strip(sr); strips[key] = st; st.setParams(1f, 0f, 0f, 0f, 0f); }
+      choke(sqKey[i] & 127, wait);
       startVoice(s, st, 100000 + sqKey[i], sqV[i], 1f, wait);
     } else {
       startClick(sqKind[i] == 2, wait);
@@ -425,7 +451,7 @@ public class NAMixer {
 
   // ---------------- clases internas ----------------
   static final class Voice {
-    float[] l, r; int len, pos, limit, wait, fadeLeft = -1, fadeLen, vid, order; boolean active; Strip strip; float gain = 1f;
+    float[] l, r; int len, pos, limit, wait, fadeLeft = -1, fadeLen, vid, order, cutIn = -1; boolean active; Strip strip; float gain = 1f;
     boolean pitched; double fpos, rate = 1.0; int ls, le, hold, relFrames;
   }
 
