@@ -81,6 +81,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 #exp{position:fixed;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:60;background:#0b1f13;border:1px solid var(--org);border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.5;color:var(--txt);box-shadow:0 8px 30px #000c;display:none;max-height:80vh;overflow-y:auto}
 #exp>b{color:var(--yel);font-size:13px}#exp small{display:block;color:var(--mut);font-size:10px;margin-top:6px}
 .expr{display:flex;gap:6px;margin-top:8px}.expb{flex:1;height:40px;display:flex;align-items:center;justify-content:center;font-size:13px;border-radius:10px}
+#cps{position:fixed;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:61;background:#0b1f13;border:1px solid var(--org);border-radius:12px;padding:10px 12px;font-size:12px;color:var(--txt);box-shadow:0 8px 30px #000c;display:none;max-height:85vh;overflow-y:auto}
+#cps>b{color:var(--yel);font-size:13px}.cpi{color:var(--mut);font-size:11px;margin:2px 0 4px}.cpg{display:flex;flex-direction:column;gap:6px;margin-top:6px}.cpg .expb{height:auto;min-height:44px;padding:6px 10px;text-align:center;line-height:1.25}.cpd{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}.cpd .b3{height:44px;font-size:12px}
 #styName{flex:1;min-width:0;height:40px;border-radius:10px;border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-size:14px;text-align:center;padding:0 8px;font-family:inherit;text-transform:uppercase}
 #diag{position:fixed;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:50;background:#0b1f13;border:1px solid var(--yel);border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.5;color:var(--txt);box-shadow:0 8px 30px #000c;display:none;white-space:pre-wrap}
 #diag b{color:var(--yel)}#diag small{display:block;color:var(--mut);font-size:10px;margin-top:4px}
@@ -112,6 +114,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
     <button class="b3" id="un" aria-label="Deshacer">↩</button>
     <button class="b3" id="rq" aria-label="Cuantizar lo grabado">⌗</button>
     <button class="b3" id="cl" aria-label="Borrar instrumento">🗑</button>
+    <button class="b3" id="cpBtn" aria-label="Copiar y borrar">⧉</button>
   </div>
   <div class="panel surf" id="inst"></div>
   <div class="panel foot">
@@ -119,11 +122,13 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
     <label for="vol">General</label><input id="vol" type="range" min="0" max="100" value="60">
     <span class="pos" id="pos"></span>
   </div>
-  <div id="exp"><b>Exportar a .sty</b>
+  <div id="cps"></div>
+  <div id="exp"><b>Estilos .sty</b>
   <div id="expInfo"></div>
+  <div class="expr"><label class="b3 expb" for="styFile">📂 Cargar un estilo .sty para editarlo</label><input type="file" id="styFile" style="display:none"></div>
   <div class="expr"><label class="b3 expb" for="moldFile">1 · Elegir molde .sty</label><input type="file" id="moldFile" style="display:none"><input id="styName" value="CUMBIA" maxlength="20" aria-label="Nombre del estilo"></div>
   <div class="expr"><button class="b3 expb" id="expGo">2 · Exportar</button><button class="b3 expb" id="expX">Cerrar</button></div>
-  <small>El molde es uno de tus estilos: de él salen la cabecera, el CASM y los bloques extra. Lo grabado va en los canales 9-16.</small>
+  <small>Al cargar un estilo, también queda como molde. El molde aporta la cabecera, el CASM y los bloques extra; lo grabado va en los canales 9-16.</small>
 </div>
   <div class="status" id="status">Carga un SF2 y empieza a grabar.</div>
 </div>
@@ -522,7 +527,7 @@ async function begin(rec){
  status("Cargando voces…");
  for(const t of TRK)if(t===T()||evs(t.ch).length)await preload(t);
  stopAll(true);recNext=rec;rebuild();
- const delay=0.08,count=rec&&metroOn;
+ const delay=0.02,count=rec&&metroOn;   /* margen mínimo para que el motor ya tenga cargado el bucle; antes eran 80 ms de silencio al dar play */
  NAX.plug().seqStart({delay:delay,count:count?4:0,beat:beatSec()});
  t0=performance.now()+delay*1000+(count?4*beatSec()*1000:0);mode=rec?"rec":"play";recNext=false;recLoop=0;ending=false;lastFlush=-1;anchored=false;rttHist=[];
  if(rec){takeTrack=T();const k=sessKey(T().ch);(SESS[k]=SESS[k]||[]).push([])}
@@ -588,7 +593,7 @@ function flushTake(){for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];recDi
 function pickSection(n){if(mode!=="stop")stopAll(true);secN=n;drawLeds();rebuild();status(n+": "+S().bars+(S().bars===1?" compás":" compases"))}
 async function pickTrack(i){ti=i;fillVoices();buildSurface();drawTracks();if(sfN&&NAX.on){status("Cargando voz…");await preload(T());status(T().name+" ("+T().fn+") lista")}}
 $("barsBtn").onclick=()=>{
- if(mode!=="stop")stopAll(true);const o=[1,2,4],s=S();s.bars=o[(o.indexOf(s.bars)+1)%3];
+ if(mode!=="stop")stopAll(true);const o=[1,2,3,4,8],s=S();s.bars=o[(o.indexOf(s.bars)+1)%o.length];
  const lt=s.bars*4*PPQ;for(const ch in s.tr)s.tr[ch]=s.tr[ch].filter(v=>v.tick<lt);
  drawLeds();rebuild();save()};
 $("qz").onchange=()=>{qz=+$("qz").value;status("Cuantizar: "+$("qz").selectedOptions[0].textContent+" (⌗ lo aplica a lo ya grabado en esta pista)")};
@@ -709,19 +714,20 @@ function parseMold(buf){
   while(p+8<=c.e){
    const st=tg(p),sl=dv.getUint32(p+4);
    if(st==="CSEG"){
-    let q=p+8;const e2=Math.min(p+8+sl,c.e);let names=[];const ent=[];
+    let q=p+8;const e2=Math.min(p+8+sl,c.e);let names=[];const ent=[],cn=[];
     while(q+8<=e2){
      const tt=tg(q),tl=dv.getUint32(q+4),body=a.slice(q+8,Math.min(q+8+tl,e2));
      if(tt==="Sdec")names=String.fromCharCode(...body).replace(/\0/g,"").split(",").map(x=>x.trim()).filter(Boolean);
      else if((tt==="Ctab"||tt==="Ctb2")&&body.length>=12)ent.push({tag:tt,body});
+     else if(tt==="Cntt"&&body.length>=2)cn.push(body);   /* 2 bytes por canal (canal, banderas del bajo); en SFF1 van después de los Ctab */
      q+=8+tl;
     }
-    for(const x of ent)tpls.push({names,tag:x.tag,body:x.body});
+    for(const x of ent)tpls.push({names,tag:x.tag,body:x.body,cntt:cn.find(b=>b[0]===x.body[0])||null});
    }
    p+=8+sl;
   }
  }
- return {a,div,head,first,tail,tpls,hasCASM,fmt:fmtMark,
+ return {a,div,head,first,tail,tpls,hasCASM,evts,fmt:fmtMark,
   chans:[...new Set(tpls.map(t=>t.body[9]))].sort((x,y)=>x-y)};
 }
 /* modelo de entrada CASM para un canal y una sección */
@@ -737,7 +743,8 @@ function casmTpl(M,dst,sec){
  if(!t)return null;
  const b=Uint8Array.from(t.body);b[0]=dst;b[9]=dst;
  const nm=(CASM_NAME[dst]+"        ").slice(0,8);for(let i=0;i<8;i++)b[1+i]=nm.charCodeAt(i);
- return {tag:t.tag,body:b};
+ const cn=t.cntt?Uint8Array.from(t.cntt):null;if(cn)cn[0]=dst;
+ return {tag:t.tag,body:b,cntt:cn};
 }
 function voiceOf(t){
  if(sfN&&t.pi>=0&&sfN.phdr[t.pi])return {bank:sfN.phdr[t.pi].bank,prog:sfN.phdr[t.pi].preset};
@@ -821,10 +828,13 @@ function buildSty(M,name){
  const cseg=[];let sinTpl=new Set();
  for(const s of secInfo){
   const sd=ascii(s.name),parts=[...ascii("Sdec"),...u32(sd.length),...sd];
+  const cnts=[];
   for(const ch of s.chs){
    const t=casmTpl(M,ch,s.name);if(!t){sinTpl.add(ch);continue}
    parts.push(...ascii(t.tag),...u32(t.body.length),...t.body);
+   if(t.cntt)cnts.push(t.cntt);
   }
+  for(const c of cnts)parts.push(...ascii("Cntt"),...u32(c.length),...c);   /* SFF1: un Cntt por cada Ctab, en el mismo orden */
   cseg.push(...ascii("CSEG"),...u32(parts.length),...parts);
  }
  if(sinTpl.size)warn.push("El molde no tiene modelo CASM para: "+[...sinTpl].map(c=>CASM_NAME[c]).join(", ")+" (esas pistas quedan mudas en el teclado)");
@@ -852,12 +862,13 @@ function verifySty(bytes,exp){
  if(!(eot&&eot.m&&eot.ty===0x2F&&eot.t===exp.end))throw new Error("Revisión: el final del track no coincide");
  if(on!==exp.notes||off!==exp.notes)throw new Error("Revisión: notas "+on+"/"+off+" y se esperaban "+exp.notes);
  if(marks.join("|")!==exp.sections.map(s=>s.name).join("|"))throw new Error("Revisión: las secciones no coinciden");
- pos+=8+len;let casmSecs=0;
+ pos+=8+len;let casmSecs=0,nTab=0,nCntt=0;
  while(pos+8<=a.length){const t=tg(pos),l=dv.getUint32(pos+4);
-  if(t==="CASM"){let p=pos+8;const e=pos+8+l;while(p+8<=e){if(tg(p)==="CSEG")casmSecs++;p+=8+dv.getUint32(p+4)}}
+  if(t==="CASM"){let p=pos+8;const e=pos+8+l;while(p+8<=e){if(tg(p)==="CSEG"){casmSecs++;const cl=dv.getUint32(p+4);let q=p+8;while(q+8<=p+8+cl){const tt=tg(q);if(tt==="Ctab"||tt==="Ctb2")nTab++;else if(tt==="Cntt")nCntt++;q+=8+dv.getUint32(q+4)}}p+=8+dv.getUint32(p+4)}}
   pos+=8+l}
+ if(nCntt&&nCntt!==nTab)throw new Error("Revisión: hay "+nTab+" tablas de canal y "+nCntt+" Cntt");
  if(casmSecs!==exp.sections.length)throw new Error("Revisión: el CASM trae "+casmSecs+" secciones y se esperaban "+exp.sections.length);
- return {notes:on,sections:marks.length,casm:casmSecs};
+ return {notes:on,sections:marks.length,casm:casmSecs,cntt:nCntt};
 }
 
 /* ---------- Pantalla de exportar ---------- */
@@ -890,13 +901,207 @@ $("expGo").onclick=()=>{
   const blob=new Blob([r.bytes],{type:"application/octet-stream"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download=nm+".sty";document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},4000);
   const muted=TRK.filter(t=>t.mute&&SECN.some(sn=>evs(t.ch,sn).length)).map(t=>t.name);
-  drawExp("<b>"+nm+".sty</b> listo ("+Math.round(r.bytes.length/1024*10)/10+" KB): "+v.sections+" secciones, "+v.notes+" notas, CASM "+v.casm+" ✓ (revisado al releerlo)<br>"+
+  drawExp("<b>"+nm+".sty</b> listo ("+Math.round(r.bytes.length/1024*10)/10+" KB): "+v.sections+" secciones, "+v.notes+" notas, CASM "+v.casm+(v.cntt?" · Cntt "+v.cntt:"")+" ✓ (revisado al releerlo)<br>"+
    "Secciones: "+r.sections.map(s=>s.name+" ("+s.bars+")").join(", ")+"<br>Voces: "+r.voices.join(" · ")+
    (muted.length?"<br>Pistas silenciadas que no se exportaron: "+muted.join(", "):"")+(r.warn.length?"<br><span style='color:var(--org)'>"+r.warn.join("<br>")+"</span>":""));
   status(nm+".sty exportado");
  }catch(err){console.error(err);drawExp("<span style='color:var(--org)'>No se pudo exportar: "+(err.message||err)+"</span>")}
 };
 /*EXPORT-END*/
+/*EDIT-START*/
+/* ---------- Copiar, borrar y cargar estilos ---------- */
+let SNAP=null;   /* foto del proyecto antes del último cambio grande (copiar, borrar, cargar): sirve para deshacer */
+const snapState=()=>JSON.stringify({bpm,SEC,name:$("styName").value,trk:TRK.map(t=>({pi:t.pi,vol:t.vol,dv:t.dv,mute:t.mute}))});
+function restoreState(j){
+ const o=JSON.parse(j);bpm=o.bpm;$("bpmTxt").textContent=bpm;
+ for(const n of SECN){SEC[n].bars=o.SEC[n].bars;SEC[n].tr=o.SEC[n].tr}
+ o.trk.forEach((x,i)=>{const t=TRK[i];t.pi=x.pi;t.vol=x.vol;t.dv=x.dv||{};t.mute=!!x.mute;t.loaded=""});
+ $("styName").value=o.name;for(const k in SESS)delete SESS[k];PEND=[];
+ drawSecs();drawLeds();fillVoices();rebuild();save();
+}
+const hasAny=sn=>Object.values(SEC[sn].tr).some(a=>a&&a.length);
+const trkOf=ch=>TRK.find(t=>t.ch===ch);
+const busyRec=()=>{if(mode==="rec"){status("Primero detén la grabación.",true);return true}return false};
+const cloneEv=a=>a.map(v=>({...v}));
+/* un patrón de otro largo: si el destino es más largo se repite, si es más corto se corta */
+function fitEv(a,srcLen,dstLen){
+ const out=[];
+ for(let k=0;k*srcLen<dstLen;k++)for(const v of a){
+  if(v.tick>=srcLen)continue;const tk=v.tick+k*srcLen;if(tk>=dstLen)continue;
+  const c={...v,tick:tk};if(c.raw!==undefined)c.raw=v.raw+k*srcLen;out.push(c);
+ }
+ return out;
+}
+function afterEdit(msg){for(const k in SESS)delete SESS[k];drawSecs();drawTracks();rebuild();save();status(msg)}
+function copyTrack(ch,src,dsts){
+ if(busyRec())return;const t=trkOf(ch),a=SEC[src].tr[ch]||[];
+ if(!a.length){status(t.name+" está vacía en "+src+": no hay nada que copiar.",true);return}
+ const over=dsts.filter(d=>(SEC[d].tr[ch]||[]).length);
+ if(over.length&&!confirm("En "+over.join(", ")+" ya hay algo de "+t.name+". ¿Reemplazarlo?"))return;
+ if(mode!=="stop")stopAll(true);
+ SNAP=snapState();const sl=SEC[src].bars*4*PPQ;
+ for(const d of dsts)SEC[d].tr[ch]=fitEv(a,sl,SEC[d].bars*4*PPQ);
+ afterEdit(t.name+" copiada de "+src+" a "+(dsts.length>1?dsts.length+" secciones":dsts[0])+" (↶ en ⧉ la deshace)");
+}
+function copySection(src,dsts){
+ if(busyRec())return;
+ if(!hasAny(src)){status(src+" está vacía: no hay nada que copiar.",true);return}
+ const over=dsts.filter(hasAny);
+ if(over.length&&!confirm("En "+over.join(", ")+" ya hay grabado. ¿Reemplazarlo todo?"))return;
+ if(mode!=="stop")stopAll(true);
+ SNAP=snapState();const S0=SEC[src];
+ for(const d of dsts){SEC[d].bars=S0.bars;SEC[d].tr={};for(const ch in S0.tr)SEC[d].tr[ch]=cloneEv(S0.tr[ch])}
+ afterEdit(src+" copiada a "+(dsts.length>1?dsts.length+" secciones":dsts[0])+" (↶ en ⧉ la deshace)");
+}
+function delTrack(){
+ if(busyRec())return;const t=T();
+ if(!evs(t.ch).length){status(t.name+" ya está vacía en "+secN);return}
+ if(!confirm("¿Borrar lo grabado en "+t.name+" ("+secN+")?"))return;
+ SNAP=snapState();SEC[secN].tr[t.ch]=[];PEND=PEND.filter(p=>p.ch!==t.ch);
+ afterEdit(t.name+" borrada en "+secN+" (↶ en ⧉ la deshace)");
+}
+function delPad(){
+ if(busyRec())return;const t=T();if(t.kind!=="drum")return;const n=selPad[t.ch]||36,a=evs(t.ch);
+ if(!a.some(v=>v.n===n)){status((DRN[n]||"Ese golpe")+" no tiene nada grabado en "+secN);return}
+ SNAP=snapState();SEC[secN].tr[t.ch]=a.filter(v=>v.n!==n);PEND=PEND.filter(p=>!(p.ch===t.ch&&p.ev.n===n));
+ afterEdit("Borré solo "+(DRN[n]||"el golpe")+" de "+t.name+" en "+secN+"; lo demás sigue (↶ en ⧉ lo deshace)");
+}
+function delSection(){
+ if(busyRec())return;
+ if(!hasAny(secN)){status(secN+" ya está vacía");return}
+ if(!confirm("¿Borrar TODO lo grabado en "+secN+"?"))return;
+ SNAP=snapState();for(const ch in SEC[secN].tr)SEC[secN].tr[ch]=[];PEND=PEND.filter(p=>p.sn!==secN);
+ afterEdit(secN+" vaciada (↶ en ⧉ la deshace)");
+}
+function undoEdit(){
+ if(busyRec())return;if(!SNAP){status("No hay ningún cambio que deshacer.",true);return}
+ if(mode!=="stop")stopAll(true);restoreState(SNAP);SNAP=null;status("Deshecho el último cambio");
+}
+/* hoja ⧉ */
+let cpView="menu";
+function drawCp(){
+ const t=T(),box=$("cps"),drum=t.kind==="drum",n=selPad[t.ch]||36;
+ let h='<b>Copiar y borrar</b><div class="cpi">'+secN+" · "+t.name+"</div>";
+ if(cpView==="menu"){
+  h+='<div class="cpg">'+
+   '<button class="b3 expb" data-a="trk">Copiar la pista «'+t.name+'» a otra sección…</button>'+
+   '<button class="b3 expb" data-a="sec">Copiar toda la sección '+secN+' a otra…</button>'+
+   '<button class="b3 expb" data-a="dtrk">Borrar la pista «'+t.name+'» en '+secN+'</button>'+
+   (drum?'<button class="b3 expb" data-a="dpad">Borrar solo «'+(DRN[n]||"Nota "+n)+'» de la batería (lo demás se queda)</button>':"")+
+   '<button class="b3 expb" data-a="dsec">Borrar toda la sección '+secN+'</button>'+
+   '<button class="b3 expb" data-a="undo"'+(SNAP?"":' disabled style="opacity:.45"')+'>↶ Deshacer el último cambio</button>'+
+   '<button class="b3 expb" data-a="x">Cerrar</button></div>';
+ }else{
+  h+='<div class="cpi">'+(cpView==="trk"?"Copiar «"+t.name+"» de "+secN:"Copiar toda la sección "+secN)+' a:</div><div class="cpd">';
+  for(const s of SECN)h+='<button class="b3" data-d="'+s+'"'+(s===secN?' disabled style="opacity:.4"':"")+">"+s+(hasAny(s)?" ●":"")+"</button>";
+  h+='</div><div class="cpg"><button class="b3 expb" data-d="*">A todas las demás</button><button class="b3 expb" data-a="back">← Atrás</button></div>';
+ }
+ box.innerHTML=h;
+}
+$("cpBtn").onclick=()=>{cpView="menu";drawCp();$("cps").style.display="block"};
+$("cps").onclick=e=>{
+ const b=e.target.closest("button");if(!b||b.disabled)return;
+ const a=b.dataset.a,d=b.dataset.d;
+ if(d){const t=T(),dsts=d==="*"?SECN.filter(s=>s!==secN):[d];
+  $("cps").style.display="none";
+  if(cpView==="trk")copyTrack(t.ch,secN,dsts);else copySection(secN,dsts);return}
+ if(a==="trk"||a==="sec"){cpView=a;drawCp();return}
+ if(a==="back"){cpView="menu";drawCp();return}
+ $("cps").style.display="none";
+ if(a==="dtrk")delTrack();else if(a==="dpad")delPad();else if(a==="dsec")delSection();else if(a==="undo")undoEdit();
+};
+$("cl").onclick=delTrack;
+
+/* ---------- Cargar un estilo .sty en la app ---------- */
+function secFromMark(s){
+ s=s.trim();let m;
+ if((m=/^(Intro|Ending)\s+([ABC])$/i.exec(s)))return m[1][0].toUpperCase()+m[1].slice(1).toLowerCase()+" "+m[2].toUpperCase();
+ if((m=/^Main\s+([ABCD])$/i.exec(s)))return "Main "+m[1].toUpperCase();
+ if((m=/^Fill\s*In\s*([ABCD])([ABCD])$/i.exec(s))&&m[1].toUpperCase()===m[2].toUpperCase())return "Fill "+m[1].toUpperCase()+m[1].toUpperCase();
+ return null;
+}
+function readStyle(M){
+ const D=M.div,bar=4*D,res={bpm:null,name:"",secs:{},skipped:[],cut:[],voices:{},notes:0};
+ if(!isFinite(M.first))throw new Error("Este estilo no trae secciones (Intro, Main, Fill, Ending)");
+ for(const e of M.head){
+  if(e.m&&e.ty===0x58&&(e.d[0]!==4||e.d[1]!==2))throw new Error("El estilo está en "+e.d[0]+"/"+(1<<e.d[1])+"; esta app trabaja en 4/4");
+  if(e.m&&e.ty===0x51&&res.bpm===null)res.bpm=Math.max(40,Math.min(240,Math.round(60000000/((e.d[0]<<16)|(e.d[1]<<8)|e.d[2]))));
+  if(e.m&&e.ty===0x03&&!res.name)res.name=String.fromCharCode(...e.d).replace(/[\0\s]+$/,"").replace(/\.sty$/i,"").trim();
+ }
+ /* voces: la primera vez que cada canal 9-16 pide un programa (en la cabecera o, si no, dentro de las secciones) */
+ const cur={};
+ for(const e of M.evts){
+  if(!e.c||e.ch<8)continue;const c=cur[e.ch]=cur[e.ch]||{},v=res.voices[e.ch]=res.voices[e.ch]||{};
+  if(e.k===0xB0&&e.d1===0)c.msb=e.d2;else if(e.k===0xB0&&e.d1===32)c.lsb=e.d2;
+  else if(e.k===0xB0&&e.d1===7&&v.vol===undefined)v.vol=e.d2;
+  else if(e.k===0xC0&&v.prog===undefined){v.prog=e.d1;v.msb=c.msb||0;v.lsb=c.lsb||0}
+ }
+ const eot=M.evts.reduce((m,e)=>Math.max(m,e.t),0);
+ const marks=M.evts.filter(e=>e.m&&e.ty===6&&e.t>=M.first).sort((x,y)=>x.t-y.t);
+ marks.forEach((mk,i)=>{
+  const raw=String.fromCharCode(...mk.d).trim(),sn=secFromMark(raw),start=mk.t,end=i+1<marks.length?marks[i+1].t:eot;
+  if(!sn){res.skipped.push(raw);return}
+  if(res.secs[sn])return;
+  let bars=Math.max(1,Math.round((end-start)/bar));if(bars>8){res.cut.push(sn+" ("+bars+" compases)");bars=8}
+  const lt=bars*4*PPQ,open={},tr={};
+  for(const e of M.evts){
+   if(e.t<start||e.t>=end||!e.c||e.ch<8)continue;
+   const key=e.ch*128+e.d1;
+   if(e.k===0x90&&e.d2>0){(open[key]=open[key]||[]).push({t:e.t,v:e.d2})}
+   else if(e.k===0x80||(e.k===0x90&&e.d2===0)){
+    const o=(open[key]||[]).shift();if(!o)continue;const trk=trkOf(e.ch);if(!trk)continue;
+    const tk=Math.min(lt-1,Math.round((o.t-start)*PPQ/D));   /* un golpe en el último instante del compás se queda al final del compás */
+    (tr[e.ch]=tr[e.ch]||[]).push({tick:tk,raw:tk,n:e.d1,vel:o.v,dur:trk.kind==="drum"?0:Math.max(12,Math.round((e.t-o.t)*PPQ/D))});res.notes++;
+   }
+  }
+  for(const key in open)for(const o of open[key]){      /* notas que no se cerraron: llegan hasta el final de la sección */
+   const ch=Math.floor(key/128),n=key%128,trk=trkOf(ch);if(!trk)continue;const tk=Math.min(lt-1,Math.round((o.t-start)*PPQ/D));
+   (tr[ch]=tr[ch]||[]).push({tick:tk,raw:tk,n,vel:o.v,dur:trk.kind==="drum"?0:Math.max(12,Math.round((end-o.t)*PPQ/D))});res.notes++}
+  for(const ch in tr)tr[ch].sort((x,y)=>x.tick-y.tick||x.n-y.n);
+  res.secs[sn]={bars,tr};
+ });
+ if(!Object.keys(res.secs).length)throw new Error("No encontré secciones con notas en los canales 9-16");
+ return res;
+}
+async function importSty(file){
+ const buf=await file.arrayBuffer(),M=parseMold(buf),R=readStyle(M);
+ if(SECN.some(hasAny)&&!confirm("Cargar «"+file.name+"» reemplaza lo que tienes grabado (se puede deshacer en ⧉). ¿Seguir?"))return null;
+ if(mode!=="stop")await stopAll(true);
+ SNAP=snapState();
+ for(const n of SECN){const s=R.secs[n];SEC[n].bars=s?s.bars:(/^(Intro|Ending)/.test(n)?2:1);SEC[n].tr=s?s.tr:{}}
+ if(R.bpm){bpm=R.bpm;$("bpmTxt").textContent=bpm}
+ const nm=(R.name||file.name.replace(/\.sty$/i,"")).replace(/[^A-Za-z0-9 _-]/g,"").trim().slice(0,20);if(nm)$("styName").value=nm.toUpperCase();
+ const used=new Set();for(const n in R.secs)for(const ch in R.secs[n].tr)if(R.secs[n].tr[ch].length)used.add(+ch);
+ const vtxt=[];
+ for(const t of TRK){
+  t.mute=false;t.dv={};t.loaded="";if(!used.has(t.ch))continue;
+  const v=R.voices[t.ch]||{},drum=t.kind==="drum",prog=v.prog!==undefined?v.prog:(t.prog||0);
+  if(!drum)t.vol=v.vol!==undefined?Math.min(1.3,Math.max(0,v.vol/100)):1;else t.vol=1;
+  if(sfN){t.pi=resolvePreset(sfN,drum,prog);vtxt.push(t.name+": "+(sfN.phdr[t.pi].name||"voz"))}
+  else{(savedVoices=savedVoices||{})[t.ch]={bank:drum?128:0,preset:prog}}
+ }
+ MOLD=M;moldName=file.name;
+ try{localStorage.setItem("est_mold12",JSON.stringify({name:file.name,b64:b64enc(new Uint8Array(buf))}))}catch(x){}
+ for(const k in SESS)delete SESS[k];PEND=[];
+ secN=SECN.find(n=>R.secs[n]&&R.secs[n].tr&&Object.values(R.secs[n].tr).some(a=>a.length))||"Main A";
+ drawSecs();drawLeds();fillVoices();buildSurface();rebuild();save();
+ if(sfN&&NAX.on){status("Cargando voces…");for(const t of TRK)if(used.has(t.ch))await preload(t);rebuild()}
+ const nsec=Object.keys(R.secs).length;
+ return {nsec,notes:R.notes,skipped:R.skipped,cut:R.cut,vtxt,sf:!!sfN,name:nm};
+}
+$("styFile").onchange=async e=>{
+ const file=e.target.files[0];e.target.value="";if(!file)return;
+ try{
+  const r=await importSty(file);if(!r){drawExp("");return}
+  const msg="<b>"+file.name+"</b> cargado: "+r.nsec+" secciones, "+r.notes+" notas. Ya está listo para editar y también quedó de molde."+
+   (r.sf?"<br>Voces (del SF2 que tienes): "+r.vtxt.join(" · ")+". Cámbialas pista por pista si no te gustan.":"<br>Falta cargar el SF2 para escucharlo.")+
+   (r.skipped.length?"<br>No entraron (la app no las usa): "+[...new Set(r.skipped)].join(", "):"")+
+   (r.cut.length?"<br><span style='color:var(--org)'>Se cortó a 8 compases: "+r.cut.join(", ")+"</span>":"");
+  drawExp(msg);status(file.name+" cargado: "+r.nsec+" secciones, "+r.notes+" notas");
+ }catch(err){console.error(err);drawExp("<span style='color:var(--org)'>No se pudo cargar: "+(err.message||err)+"</span>")}
+};
+/*EDIT-END*/
+
 
 /* ---------- Guardar lo grabado (solo las notas; el SF2 se carga de nuevo) ---------- */
 function save(){try{localStorage.setItem("est_proj4",JSON.stringify({bpm,secs:SEC,voices:Object.fromEntries(TRK.map(t=>[t.ch,t.pi>=0&&sfN?{bank:sfN.phdr[t.pi].bank,preset:sfN.phdr[t.pi].preset}:(savedVoices&&savedVoices[t.ch])||null])),mute:TRK.map(t=>t.mute),oct:TRK.map(t=>t.oct),kbp:TRK.map(t=>t.kbPos),chord:TRK.map(t=>!!t.chord),vol:TRK.map(t=>t.vol),dv:TRK.map(t=>t.dv||{})}))}catch(x){}}
