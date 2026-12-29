@@ -219,7 +219,7 @@ public class NativeAudioPlugin extends Plugin {
   @PluginMethod(returnType = PluginMethod.RETURN_NONE)
   public void seqStart(PluginCall call) {
     if (eng == null) return;
-    eng.mixer.seqStart(call.getDouble("delay", 0.05), call.getInt("count", 0), call.getDouble("beat", 0.5));
+    eng.mixer.seqStart(call.getDouble("delay", 0.05), call.getInt("count", 0), call.getDouble("beat", 0.5), call.getInt("bb", 4));
   }
 
   @PluginMethod(returnType = PluginMethod.RETURN_NONE)

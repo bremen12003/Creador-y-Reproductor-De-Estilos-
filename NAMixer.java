@@ -365,7 +365,7 @@ public class NAMixer {
   private float[] sqV = new float[0], sqRate = new float[0], sqDur = new float[0], sqLs = new float[0], sqLe = new float[0];
   private int sqLen = 0, sqPos = 0, sqIdx = 0, sqWait = 0;
   private boolean sqRun = false;
-  private int sqCountLeft = 0, sqCountTotal = 0, sqBeatFrames = 1, sqBeatPos = 0;
+  private int sqCountLeft = 0, sqCountTotal = 0, sqBeatFrames = 1, sqBeatPos = 0, sqBarBeats = 4;
   // cola de patrones: el siguiente entra exactamente en el limite de compas, sin cortar lo que suena
   static final class Pat {
     int[] f, k, s, key; float[] v, r, d, ls, le; int len; boolean end;
@@ -379,8 +379,10 @@ public class NAMixer {
   public void seqLoad(double lenSec, float[] e, boolean endAfter) {
     Cmd c = new Cmd(); c.type = 20; c.rate = lenSec; c.params = e; c.key = endAfter ? 1 : 0; queue.add(c);
   }
-  public void seqStart(double delaySec, int countBeats, double beatSec) {
-    Cmd c = new Cmd(); c.type = 21; c.recvNs = System.nanoTime(); c.delaySec = delaySec; c.key = countBeats; c.ls = beatSec; queue.add(c);
+  public void seqStart(double delaySec, int countBeats, double beatSec) { seqStart(delaySec, countBeats, beatSec, 4); }
+  /** beatsPerBar = cuantos pulsos de 'beatSec' dura un compas (4 en 4/4, 3 en 3/4, 2 en 6/8...). */
+  public void seqStart(double delaySec, int countBeats, double beatSec, int beatsPerBar) {
+    Cmd c = new Cmd(); c.type = 21; c.recvNs = System.nanoTime(); c.delaySec = delaySec; c.key = countBeats; c.ls = beatSec; c.sample = Math.max(1, beatsPerBar); queue.add(c);
   }
   public void seqStop() { Cmd c = new Cmd(); c.type = 22; queue.add(c); }
   /** Pone en la cola el patron que sigue (se toca al llegar al siguiente compas). endAfter = al terminar se detiene (final). */
@@ -436,6 +438,7 @@ public class NAMixer {
       sqPos = 0; sqIdx = 0; sqBeatPos = 0; sqQ.clear(); sqGen = 0; sqEnded = false;
       sqCountTotal = Math.max(0, c.key); sqCountLeft = sqCountTotal;
       sqBeatFrames = Math.max(1, (int) Math.round(c.ls * sr));
+      sqBarBeats = c.sample > 0 ? c.sample : 4;
       sqRun = true;
     } else if (c.type == 22) {
       sqRun = false; sqCountLeft = 0; sqQ.clear();
@@ -478,7 +481,7 @@ public class NAMixer {
       }
       if (sqLen <= 0) return;
       int n = Math.min(remain, sqLen - sqPos);
-      int bar = sqBeatFrames * 4;
+      int bar = sqBeatFrames * sqBarBeats;
       if (!sqQ.isEmpty() && bar > 0) { int toBar = bar - (sqPos % bar); if (toBar < n) n = toBar; }   // con algo en la cola se corta el bloque en cada limite de compas
       while (sqIdx < sqF.length && sqF[sqIdx] < sqPos + n) {
         if (sqF[sqIdx] >= sqPos) seqFire(sqIdx, off + (sqF[sqIdx] - sqPos));
