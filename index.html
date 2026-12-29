@@ -32,6 +32,7 @@ select.bl{border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-weig
 .sec{height:28px;padding:0;border-radius:8px;font-size:10px;white-space:nowrap;overflow:hidden;font-weight:800;border:1px solid transparent;color:var(--txt);cursor:pointer;position:relative;
   background:linear-gradient(180deg,#2c5e3b,#1a3f27);box-shadow:inset 0 1px 0 #ffffff25,0 2px 0 #0a1f12;font-family:inherit}
 .sec.main{background:linear-gradient(180deg,#d98a1c,#8f5200)}.sec.fill{background:linear-gradient(180deg,#d8c21f,#8a7a00);color:#1c1700}
+.sec.q{animation:qb .5s infinite alternate}@keyframes qb{from{filter:brightness(.8)}to{filter:brightness(1.6)}}
 .sec.on{outline:2px solid #fff;outline-offset:1px;filter:brightness(1.25)}
 .sec.has::after{content:"";position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:#fff;box-shadow:0 0 5px #fff}
 .tr{display:flex;align-items:center;gap:6px;flex:none}
@@ -55,6 +56,7 @@ select.bl{border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-weig
 .tk.mu{opacity:.45}
 .ctl{display:flex;gap:5px;align-items:center;flex:none}
 .ctl select{flex:1;min-width:0;height:36px;border-radius:10px;border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-size:12px;padding:0 6px;font-family:inherit}
+#rpt.act,#rpu.act{background:linear-gradient(180deg,#e0a800,#9a5a00);color:#fff}
 #ch.act{background:linear-gradient(180deg,#fff27a,var(--org));color:#2a1400}
 .ctl .b3{height:36px;min-width:42px;padding:0 8px;font-size:15px;border-radius:10px}
 .surf{flex:1;min-height:120px;padding:6px;display:flex;flex-direction:column;gap:5px}
@@ -309,7 +311,7 @@ function autoFix(tr){
  fixInfo="";if(!tr||qz<=1||tr.kind!=="drum")return;   /* solo en la batería: en notas y acordes hay muy pocos golpes para saber tu costumbre */
  const arr=(SESS[sessKey(tr.ch)]||[]).slice(-1)[0]||[];if(!arr.length)return;
  const lt=loopTicks(),q=qz,msT=beatSec()*1000/PPQ,groups={},parts=[];
- for(const v of arr){const k=gkey(tr,v.n);(groups[k]=groups[k]||[]).push(v)}
+ for(const v of arr){if(v.q)continue;const k=gkey(tr,v.n);(groups[k]=groups[k]||[]).push(v)}
  for(const k in groups){
   const g=groups[k];if(g.length<4)continue;
   let c=0,sn=0;for(const v of g){const e=v.raw-Math.round(v.raw/q)*q,ang=e/q*2*Math.PI;c+=Math.cos(ang);sn+=Math.sin(ang)}
@@ -333,7 +335,7 @@ const dvol=(t,n)=>t.kind==="drum"?((t.dv&&t.dv[n]!=null)?t.dv[n]:1):t.vol;
 function drawSecs(){
  const c=$("secs");c.innerHTML="";
  SECN.forEach(n=>{const b=document.createElement("button");
-  b.className="sec"+(/^Main/.test(n)?" main":/^Fill/.test(n)?" fill":"")+(n===secN?" on":"")+(Object.values(SEC[n].tr).some(a=>a.length)?" has":"");
+  b.className="sec"+(/^Main/.test(n)?" main":/^Fill/.test(n)?" fill":"")+(n===secN?" on":"")+(PLAN.some(x=>x.sn===n)?" q":"")+(Object.values(SEC[n].tr).some(a=>a.length)?" has":"");
   b.textContent=n.replace("Ending","End").replace("Intro","Intro").replace("Fill ","Fill ");b.onclick=()=>pickSection(n);c.appendChild(b)});
 }
 function drawTracks(){
@@ -371,8 +373,16 @@ function buildSurface(){
   if(t.all){ns=[];for(let n=35;n<=82;n++)ns.push(n)}
   ns.forEach(n=>{const d=document.createElement("div");d.className="pad";d.dataset.n=n;d.innerHTML=(DRN[n]||"Golpe")+"<small>"+n+"</small>";g.appendChild(d)});
   g.onpointerdown=e=>down(e,".pad");g.onpointerup=up;g.onpointercancel=up;
-  const b=document.createElement("button");b.className="b3";b.style.cssText="height:28px;font-size:11px;flex:none";
-  b.textContent=t.all?"Ver solo los de cumbia":"Ver todos los golpes";b.onclick=()=>{t.all=!t.all;buildSurface()};box.appendChild(b);
+  const row=document.createElement("div");row.style.cssText="display:flex;gap:4px;flex:none";box.appendChild(row);
+  const b=document.createElement("button");b.className="b3";b.style.cssText="height:28px;font-size:11px;flex:1";
+  b.textContent=t.all?"Solo cumbia":"Todos los golpes";b.onclick=()=>{t.all=!t.all;buildSurface()};row.appendChild(b);
+  const rb=document.createElement("button");rb.className="b3"+(REP.on?" act":"");rb.id="rpt";rb.style.cssText="height:28px;font-size:11px;flex:1";rb.textContent="⟳ Repique";
+  rb.onclick=()=>{REP.on=!REP.on;rb.classList.toggle("act",REP.on);status(REP.on?"Repique: mantén el pad y se repite al tempo":"Repique apagado")};row.appendChild(rb);
+  const rs=document.createElement("select");rs.id="rpr";rs.style.cssText="height:28px;font-size:11px;flex:none";
+  [[48,"1/8"],[32,"1/12"],[24,"1/16"],[16,"1/24"],[12,"1/32"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;if(v===REP.rate)o.selected=true;rs.appendChild(o)});
+  rs.onchange=()=>{REP.rate=+rs.value;saveRep()};row.appendChild(rs);
+  const ub=document.createElement("button");ub.className="b3"+(REP.ramp?" act":"");ub.id="rpu";ub.style.cssText="height:28px;font-size:13px;flex:none;width:34px";ub.textContent="↗";
+  ub.onclick=()=>{REP.ramp=!REP.ramp;ub.classList.toggle("act",REP.ramp);saveRep();status(REP.ramp?"Repique con crescendo (empieza suave)":"Repique parejo")};row.appendChild(ub);
   if(t.all)g.style.cssText="grid-template-columns:repeat(6,1fr);overflow-y:auto;grid-auto-rows:44px";
  }else{
   buildKeys(box,t);
@@ -422,9 +432,9 @@ async function preload(t){
 }
 
 /* ---------- Sonido en vivo ---------- */
-function liveDrum(t,n,rt){
+function liveDrum(t,n,rt,vf,d){
  if(!NAX.on)return;const r=resolve(t,n,velocity());if(!r||!r.ready)return false;
- NAX.plug().play({s:r.id,k:n,vid:n,v:Math.min(1,velocity()/127*dvol(t,n)*MASTER()*1.2),l:0,m:0,h:0,rv:0,rel:1,d:0,rt:rt||0});return true;
+ NAX.plug().play({s:r.id,k:n,vid:n,v:Math.min(1,velocity()*(vf||1)/127*dvol(t,n)*MASTER()*1.2),l:0,m:0,h:0,rv:0,rel:1,d:d||0,rt:rt||0});return true;
 }
 function livePitch(t,n,rt){
  if(!NAX.on)return()=>{};const r=resolve(t,n,velocity());if(!r||!r.ready)return()=>{};
@@ -439,17 +449,38 @@ const HITS={},LASTTAP={};
 const CHORD_IV={0:[0,4,7],2:[0,3,7],4:[0,3,7],5:[0,4,7],7:[0,4,7],9:[0,3,7],11:[0,3,6]};
 const chordNotes=n=>(CHORD_IV[n%12]||[0,4,7]).map(i=>Math.min(108,n+i));
 /* empieza un sonido (y su registro si se está grabando) */
-function startHit(t,n,ts){
- const h={t,n,tp:ts||performance.now(),stop:null,ev:null,dur:null,rt:0,vel:velocity()};
+function startHit(t,n,ts,q,vf){
+ const h={t,n,tp:ts||performance.now(),stop:null,ev:null,dur:null,rt:0,vel:Math.round(velocity()*(vf||1)),q:q||0};
  const nativeRec=mode==="rec"&&NAX.hasHits;
  if(nativeRec){h.rt=++seq;HITS[h.rt]=h}   /* el motor anota en qué punto del bucle suena este golpe */
- if(t.kind==="drum")liveDrum(t,n,h.rt);else h.stop=livePitch(t,n,h.rt);
+ if(t.kind==="drum")liveDrum(t,n,h.rt,vf);else h.stop=livePitch(t,n,h.rt);
  if(!nativeRec&&mode==="rec"){      /* respaldo para un APK viejo: se mide con el reloj del teléfono */
   const pos=h.tp-t0+adj();if(pos>=-40){
    const lm=loopSec()*1000,pm=((pos%lm)+lm)%lm;addHit(h,pm/lm*loopTicks());}
  }
  return h;
 }
+/* ---------- Repique / redoble: mientras mantienes el pad, el golpe se repite al compás del tempo ---------- */
+let REP={on:false,rate:24,ramp:false};
+try{Object.assign(REP,JSON.parse(localStorage.getItem("est_rep13")||"{}"));REP.on=false}catch(e){}
+const saveRep=()=>{try{localStorage.setItem("est_rep13",JSON.stringify({rate:REP.rate,ramp:REP.ramp}))}catch(e){}};
+const repVf=k=>0.5+0.5*Math.min(1,k/8),REPT=new Set();
+function repStart(t,n,base){
+ const o={k:1,t,n,base,id:0};
+ const tick=()=>{
+  const step=beatSec()*1000*REP.rate/PPQ,now=performance.now();
+  while(base+o.k*step<now+55){
+   const at=base+o.k*step,vf=REP.ramp?repVf(o.k):1,d=Math.max(0,at-now);o.k++;
+   const h={t,n,tp:at,stop:null,ev:null,dur:null,rt:0,vel:Math.round(velocity()*vf),q:REP.rate};
+   if(mode==="rec"&&NAX.hasHits){h.rt=++seq;HITS[h.rt]=h}
+   if(NAX.on){const r=resolve(t,n,velocity());if(r&&r.ready)NAX.plug().play({s:r.id,k:n,vid:n,v:Math.min(1,velocity()*vf/127*dvol(t,n)*MASTER()*1.2),l:0,m:0,h:0,rv:0,rel:1,d:Math.round(d),rt:h.rt})}
+   if(mode==="rec"&&!NAX.hasHits){const pos=at-t0+adj();if(pos>=-40){const lm=loopSec()*1000,pm=((pos%lm)+lm)%lm;addHit(h,pm/lm*loopTicks())}}
+  }
+ };
+ o.id=setInterval(tick,15);REPT.add(o);return o;
+}
+function repStop(o){clearInterval(o.id);REPT.delete(o)}
+function repStopAll(){for(const o of [...REPT])repStop(o)}
 function press(pid,el,ts){
  const t=T(),n=+el.dataset.n,now=performance.now();
  if(t.kind==="drum"){   /* antirrebote: un segundo toque en el mismo pad a menos de 12 ms es un doble registro */
@@ -457,16 +488,18 @@ function press(pid,el,ts){
   if(selPad[t.ch]!==n){selPad[t.ch]=n;syncVol()}}
  el.classList.add("on");
  const notes=(t.kind==="pitch"&&t.chord)?chordNotes(n):[n];
- held[pid]={el,t,n,subs:notes.map(x=>startHit(t,x,ts))};
+ const rp=t.kind==="drum"&&REP.on;
+ held[pid]={el,t,n,subs:notes.map(x=>startHit(t,x,ts,rp?REP.rate:0,rp&&REP.ramp?repVf(0):1))};
+ if(rp)held[pid].rep=repStart(t,n,held[pid].subs[0].tp);
 }
 /* un golpe grabado: se acomoda a la cuadrícula y entra al bucle */
 function addHit(h,tick){
- const t=h.t,lt=loopTicks(),q=qz;
+ const t=h.t,lt=loopTicks(),q=h.q||qz;
  tick=(((tick+(adj()+(t.kind==="drum"?(LEARN[gkey(t,h.n)]||0):0))*PPQ/(beatSec()*1000))%lt)+lt)%lt;   /* ajuste fino + lo que aprendió de tus tomas anteriores */
  const qt=q>1?Math.round(tick/q)*q%lt:Math.round(tick)%lt;
  /* el mismo golpe en la misma posición ya cuantizada no se vuelve a meter (así las vueltas no se amontonan) */
  if(evs(t.ch).some(x=>x.n===h.n&&x.tick===qt)||PEND.some(p=>p.ch===t.ch&&p.ev.n===h.n&&p.ev.tick===qt))return;
- const ev={tick:qt,raw:+tick.toFixed(2),n:h.n,vel:h.vel,dur:h.dur!==null?h.dur:(t.kind==="drum"?0:24)};h.ev=ev;
+ const ev={tick:qt,raw:+tick.toFixed(2),n:h.n,vel:h.vel,dur:h.dur!==null?h.dur:(t.kind==="drum"?0:24)};if(h.q)ev.q=h.q;h.ev=ev;
  const ss=SESS[sessKey(t.ch)];if(ss&&ss.length)ss[ss.length-1].push(ev);
  /* si se acomoda hacia adelante todavía no llega ese momento: entra hasta la siguiente vuelta, así no suena doble */
  if(qt<=tick)evs(t.ch).push(ev);else PEND.push({sn:secN,ch:t.ch,ev});
@@ -490,7 +523,7 @@ async function drainHits(){
 }
 setInterval(()=>{if(mode==="rec")drainHits()},250);
 function release(pid){
- const g=held[pid];if(!g)return;g.el.classList.remove("on");delete held[pid];
+ const g=held[pid];if(!g)return;g.el.classList.remove("on");delete held[pid];if(g.rep)repStop(g.rep);
  for(const h of g.subs){
   if(h.stop)h.stop();
   if(h.t.kind==="pitch"&&h.rt){
@@ -499,22 +532,50 @@ function release(pid){
   }
  }
 }
-function nativeEvents(){
- const e=[],tps=beatSec()/PPQ,lt=loopTicks();
+function nativeEvents(sn,noClk){
+ sn=sn||secN;const SS=SEC[sn],e=[],tps=beatSec()/PPQ,lt=SS.bars*4*PPQ;
  for(const t of TRK){
   if(t.mute)continue;
-  for(const v of evs(t.ch)){
+  for(const v of evs(t.ch,sn)){
    if(v.tick>=lt)continue;const r=resolve(t,v.n,v.vel);if(!r||!r.ready)continue;
    const vol=Math.min(1,v.vel/127*dvol(t,v.n)*MASTER()*1.2);
    if(t.kind==="drum")e.push(v.tick*tps,0,r.id,v.n,vol,1,0,0,0);
    else e.push(v.tick*tps,3,r.id,v.n,vol,r.rate,Math.max(0.08,v.dur*tps),r.ls,r.le);
   }
  }
- if(metroOn&&(mode==="rec"||recNext))for(let b=0;b<S().bars*4;b++)   /* el click suena solo al grabar */
+ if(!noClk&&metroOn&&(mode==="rec"||recNext))for(let b=0;b<SS.bars*4;b++)   /* el click suena solo al grabar */
   e.push(b*beatSec(),b%4===0?2:1,0,0,0,0,0,0,0);
  return e;
 }
-function pushNative(){if(NAX.on)try{NAX.plug().seqLoad({len:loopSec(),e:nativeEvents()})}catch(x){}}
+function pushNative(){if(NAX.on)try{NAX.plug().seqLoad({len:loopSec(),e:nativeEvents(),end:curEnd});sendPlan()}catch(x){}}
+/* ---------- Cambio de banco / remate / intro / final sin detener (modo arreglista) ---------- */
+let PLAN=[],lastGen=0,curEnd=false,lastMain="Main A";
+const hasNotes=n=>Object.values(SEC[n].tr).some(a=>a.length);
+function sendPlan(){
+ if(!NAX.on)return;try{const p=NAX.plug();if(!p.seqQClear)return;p.seqQClear();
+  for(const it of PLAN)p.seqQueue({len:SEC[it.sn].bars*4*beatSec(),e:nativeEvents(it.sn,true),end:!!it.end})}catch(x){}}
+function clearPlan(){PLAN=[];if(NAX.on)try{NAX.plug().seqQClear&&NAX.plug().seqQClear()}catch(x){}}
+function advancePlan(r,a,b){
+ if(!r)return;
+ if(r.gen>lastGen){
+  let k=r.gen-lastGen;lastGen=r.gen;
+  while(k-->0&&PLAN.length){const it=PLAN.shift();secN=it.sn;curEnd=!!it.end;if(/^Main/.test(secN))lastMain=secN}
+  if(a!=null&&r.run&&r.pos>=0){const sr=NAX.info?NAX.info.sr:48000;t0=(a+b)/2-r.pos/sr*1000;anchored=true}
+  drawLeds();drawSecs();drawTracks();status("▶ "+secN+(curEnd?" (final)":PLAN.length?" → "+PLAN.map(x=>x.sn).join(" → "):" en bucle"));
+ }
+ if(r.ended&&mode==="play"){stopAll(true);curEnd=false;status("Fin del estilo")}
+}
+async function queueSwitch(n){
+ try{const a=performance.now(),r=await NAX.plug().seqInfo();advancePlan(r,a,performance.now())}catch(e){}
+ if(mode!=="play")return;
+ let plan;
+ if(/^Main/.test(n)){lastMain=n;const L=n.slice(5),f="Fill "+L+L;plan=hasNotes(f)?[{sn:f},{sn:n}]:[{sn:n}]}
+ else if(/^Fill/.test(n)){const m="Main "+n.slice(5,6);lastMain=m;plan=[{sn:n},{sn:m}]}
+ else if(/^Intro/.test(n))plan=[{sn:n},{sn:lastMain}];
+ else plan=[{sn:n,end:true}];
+ PLAN=plan;sendPlan();drawSecs();
+ status("Sigue sin parar: "+plan.map(x=>x.sn).join(" → ")+(plan[plan.length-1].end?" y termina":""));
+}
 function rebuild(){pushNative();drawSecs();drawTracks()}
 /* durante la grabación todo lo pesado se pospone para no retrasar el siguiente toque */
 let ldT=0,uiT=0,svT=0,recDirty=false,takeTrack=null,pollN=0,lastBeat=-1;
@@ -525,8 +586,8 @@ async function begin(rec){
  await naxReady;if(!NAX.on){status("Sin motor nativo: usa el APK.",true);return}
  if(!sfN){status("Primero carga un SF2.",true);return}
  status("Cargando voces…");
- for(const t of TRK)if(t===T()||evs(t.ch).length)await preload(t);
- stopAll(true);recNext=rec;rebuild();
+ for(const t of TRK)if(t===T()||SECN.some(n=>(SEC[n].tr[t.ch]||[]).length))await preload(t);
+ stopAll(true);PLAN=[];lastGen=0;curEnd=false;if(/^Main/.test(secN))lastMain=secN;recNext=rec;rebuild();
  const delay=0.02,count=rec&&metroOn;   /* margen mínimo para que el motor ya tenga cargado el bucle; antes eran 80 ms de silencio al dar play */
  NAX.plug().seqStart({delay:delay,count:count?4:0,beat:beatSec()});
  t0=performance.now()+delay*1000+(count?4*beatSec()*1000:0);mode=rec?"rec":"play";recNext=false;recLoop=0;ending=false;lastFlush=-1;anchored=false;rttHist=[];
@@ -537,7 +598,7 @@ async function stopAll(silent){
  const wasRec=mode==="rec";if(wasRec){await drainHits();await new Promise(r=>setTimeout(r,300));await drainHits()}
  if(NAX.on)try{const p=NAX.plug();p.seqStop();p.stopAll()}catch(x){}
  for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];
- const was=mode;mode="stop";calTaps=[];setBtn();
+ repStopAll();const was=mode;mode="stop";PLAN=[];curEnd=false;calTaps=[];setBtn();
  document.querySelectorAll(".led.on").forEach(x=>x.classList.remove("on"));$("pos").textContent="";
  recDirty=false;if(wasRec&&!silent)autoFix(takeTrack);
  if(!silent){rebuild();save();if(was!=="stop")status("Detenido")}else save();
@@ -554,7 +615,7 @@ async function endTake(){
 $("rec").onclick=()=>{
  if(mode==="rec"){endTake();return}
  if(mode==="play"){ /* se arma la grabación sin cortar el bucle: graba desde la vuelta en curso */
-  mode="rec";ending=false;recLoop=Math.max(0,Math.floor((performance.now()-t0)/curLoopMs()));
+  clearPlan();curEnd=false;mode="rec";ending=false;recLoop=Math.max(0,Math.floor((performance.now()-t0)/curLoopMs()));
   takeTrack=T();const k=sessKey(T().ch);(SESS[k]=SESS[k]||[]).push([]);setBtn();pushNative();status("● Grabando "+T().name+" ("+T().fn+") en "+secN+" · 1 vuelta");return}
  begin(true)};
 $("stop").onclick=()=>stopAll(false);
@@ -563,9 +624,11 @@ $("stop").onclick=()=>stopAll(false);
    (las de menor ida y vuelta por el puente), porque las lentas dan una hora falsa. */
 setInterval(async()=>{
  if(mode==="stop"||!NAX.on)return;
- if(NAX.hasHits&&(++pollN%5))return;       /* con el motor nuevo basta consultarla cada medio segundo */
+ if(NAX.hasHits&&!PLAN.length&&!curEnd&&(++pollN%5))return;       /* con el motor nuevo basta consultarla cada medio segundo (cada 100 ms si hay cambio pendiente) */
  try{
   const a=performance.now(),r=await NAX.plug().seqInfo(),b=performance.now();
+  if(mode==="stop")return;
+  if(mode==="play")advancePlan(r,a,b);
   if(!(r&&r.run&&r.pos>0)||mode==="stop")return;
   const sr=NAX.info?NAX.info.sr:48000,rtt=b-a,est=(a+b)/2-r.pos/sr*1000,lm=curLoopMs();
   rttHist.push(rtt);if(rttHist.length>25)rttHist.shift();
@@ -590,7 +653,7 @@ function flushTake(){for(const p of PEND)evs(p.ch,p.sn).push(p.ev);PEND=[];recDi
 /* Lista de desvíos de la toma: dice cuánto se corrió cada golpe y cuánto hay entre golpes */
 
 /* ---------- Botones ---------- */
-function pickSection(n){if(mode!=="stop")stopAll(true);secN=n;drawLeds();rebuild();status(n+": "+S().bars+(S().bars===1?" compás":" compases"))}
+function pickSection(n){if(mode==="play"&&NAX.on){queueSwitch(n);return}if(mode!=="stop")stopAll(true);secN=n;drawLeds();rebuild();status(n+": "+S().bars+(S().bars===1?" compás":" compases"))}
 async function pickTrack(i){ti=i;fillVoices();buildSurface();drawTracks();if(sfN&&NAX.on){status("Cargando voz…");await preload(T());status(T().name+" ("+T().fn+") lista")}}
 $("barsBtn").onclick=()=>{
  if(mode!=="stop")stopAll(true);const o=[1,2,3,4,8],s=S();s.bars=o[(o.indexOf(s.bars)+1)%o.length];
@@ -598,7 +661,7 @@ $("barsBtn").onclick=()=>{
  drawLeds();rebuild();save()};
 $("qz").onchange=()=>{qz=+$("qz").value;status("Cuantizar: "+$("qz").selectedOptions[0].textContent+" (⌗ lo aplica a lo ya grabado en esta pista)")};
 $("rq").onclick=()=>{
- const t=T(),a=evs(t.ch);if(!a.length){status(t.name+" está vacía en "+secN);return}
+ const t=T(),a0=evs(t.ch),a=a0.filter(v=>!v.q);if(!a0.length){status(t.name+" está vacía en "+secN);return}if(!a.length){status("Solo hay repiques en "+t.name+": ya están a su propia cuadrícula");return}
  const lt=loopTicks(),q=qz;let bias=0,sd=0;
  for(const v of a)if(v.raw===undefined)v.raw=v.tick;
  if(q>1){ /* si tocaste toda la toma un poco tarde o un poco temprano, se detecta y se corrige antes de acomodar */

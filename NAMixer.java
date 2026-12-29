@@ -175,7 +175,7 @@ public class NAMixer {
       else if (c.type == 15) { samp.stopAll(); synth.allOff(); }
       return;
     }
-    if (c.type >= 20 && c.type <= 22) { applySeq(c, blockNs); return; }
+    if (c.type >= 20 && c.type <= 24) { applySeq(c, blockNs); return; }
     if (c.type == 1) {
       float[][] s = samples.get(c.sample);
       if (s == null) return;
@@ -366,50 +366,79 @@ public class NAMixer {
   private int sqLen = 0, sqPos = 0, sqIdx = 0, sqWait = 0;
   private boolean sqRun = false;
   private int sqCountLeft = 0, sqCountTotal = 0, sqBeatFrames = 1, sqBeatPos = 0;
+  // cola de patrones: el siguiente entra exactamente en el limite de compas, sin cortar lo que suena
+  static final class Pat {
+    int[] f, k, s, key; float[] v, r, d, ls, le; int len; boolean end;
+  }
+  private final java.util.ArrayDeque<Pat> sqQ = new java.util.ArrayDeque<Pat>();
+  private boolean sqEnd = false, sqEnded = false;
+  private int sqGen = 0;
 
   /** e = [tiempoSeg, tipo(0 golpe,1 clic,2 clic acento,3 nota con tono), sample, tecla, volumen, rate, durSeg, loopIniSeg, loopFinSeg] repetido. */
-  public void seqLoad(double lenSec, float[] e) {
-    Cmd c = new Cmd(); c.type = 20; c.rate = lenSec; c.params = e; queue.add(c);
+  public void seqLoad(double lenSec, float[] e) { seqLoad(lenSec, e, false); }
+  public void seqLoad(double lenSec, float[] e, boolean endAfter) {
+    Cmd c = new Cmd(); c.type = 20; c.rate = lenSec; c.params = e; c.key = endAfter ? 1 : 0; queue.add(c);
   }
   public void seqStart(double delaySec, int countBeats, double beatSec) {
     Cmd c = new Cmd(); c.type = 21; c.recvNs = System.nanoTime(); c.delaySec = delaySec; c.key = countBeats; c.ls = beatSec; queue.add(c);
   }
   public void seqStop() { Cmd c = new Cmd(); c.type = 22; queue.add(c); }
+  /** Pone en la cola el patron que sigue (se toca al llegar al siguiente compas). endAfter = al terminar se detiene (final). */
+  public void seqQueue(double lenSec, float[] e, boolean endAfter) {
+    Cmd c = new Cmd(); c.type = 23; c.rate = lenSec; c.params = e; c.key = endAfter ? 1 : 0; queue.add(c);
+  }
+  public void seqQClear() { Cmd c = new Cmd(); c.type = 24; queue.add(c); }
+  public int seqGen() { return sqGen; }
+  public int seqLenFrames() { return sqLen; }
+  public boolean seqEnded() { return sqEnded; }
   public boolean seqRunning() { return sqRun; }
   public int seqPosFrames() { return sqPos; }
 
+  private Pat parsePat(Cmd c) {
+    final int ST = 9;
+    int n = c.params == null ? 0 : c.params.length / ST;
+    Integer[] ord = new Integer[n];
+    int[] f = new int[n];
+    for (int i = 0; i < n; i++) { ord[i] = i; f[i] = (int) Math.round(c.params[i * ST] * sr); }
+    final int[] ff = f;
+    java.util.Arrays.sort(ord, new java.util.Comparator<Integer>() {
+      public int compare(Integer a, Integer b) { return ff[a] != ff[b] ? (ff[a] < ff[b] ? -1 : 1) : (a < b ? -1 : 1); }
+    });
+    Pat p = new Pat();
+    p.f = new int[n]; p.k = new int[n]; p.s = new int[n]; p.key = new int[n];
+    p.v = new float[n]; p.r = new float[n]; p.d = new float[n]; p.ls = new float[n]; p.le = new float[n];
+    for (int i = 0; i < n; i++) {
+      int o = ord[i], b = o * ST;
+      p.f[i] = f[o]; p.k[i] = (int) c.params[b + 1]; p.s[i] = (int) c.params[b + 2];
+      p.key[i] = (int) c.params[b + 3]; p.v[i] = c.params[b + 4];
+      p.r[i] = c.params[b + 5]; p.d[i] = c.params[b + 6]; p.ls[i] = c.params[b + 7]; p.le[i] = c.params[b + 8];
+    }
+    p.len = Math.max(1, (int) Math.round(c.rate * sr));
+    return p;
+  }
+  private void installPat(Pat p) {
+    sqF = p.f; sqKind = p.k; sqS = p.s; sqKey = p.key; sqV = p.v; sqRate = p.r; sqDur = p.d; sqLs = p.ls; sqLe = p.le; sqLen = p.len;
+  }
+
   private void applySeq(Cmd c, long blockNs) {
     if (c.type == 20) {
-      final int ST = 9;
-      int n = c.params == null ? 0 : c.params.length / ST;
-      Integer[] ord = new Integer[n];
-      int[] f = new int[n];
-      for (int i = 0; i < n; i++) { ord[i] = i; f[i] = (int) Math.round(c.params[i * ST] * sr); }
-      final int[] ff = f;
-      java.util.Arrays.sort(ord, new java.util.Comparator<Integer>() {
-        public int compare(Integer a, Integer b) { return ff[a] != ff[b] ? (ff[a] < ff[b] ? -1 : 1) : (a < b ? -1 : 1); }
-      });
-      int[] nF = new int[n], nK = new int[n], nS = new int[n], nKey = new int[n];
-      float[] nV = new float[n], nR = new float[n], nD = new float[n], nLs = new float[n], nLe = new float[n];
-      for (int i = 0; i < n; i++) {
-        int o = ord[i], b = o * ST;
-        nF[i] = f[o]; nK[i] = (int) c.params[b + 1]; nS[i] = (int) c.params[b + 2];
-        nKey[i] = (int) c.params[b + 3]; nV[i] = c.params[b + 4];
-        nR[i] = c.params[b + 5]; nD[i] = c.params[b + 6]; nLs[i] = c.params[b + 7]; nLe[i] = c.params[b + 8];
-      }
-      int len = Math.max(1, (int) Math.round(c.rate * sr));
-      sqF = nF; sqKind = nK; sqS = nS; sqKey = nKey; sqV = nV; sqRate = nR; sqDur = nD; sqLs = nLs; sqLe = nLe; sqLen = len;
-      if (sqPos >= len) sqPos = 0;
-      int i = 0; while (i < n && sqF[i] < sqPos) i++;
+      Pat p = parsePat(c);
+      installPat(p); sqEnd = c.key == 1;
+      if (sqPos >= sqLen) sqPos = 0;
+      int i = 0; while (i < sqF.length && sqF[i] < sqPos) i++;
       sqIdx = i;
+    } else if (c.type == 23) {
+      Pat p = parsePat(c); p.end = c.key == 1; sqQ.add(p);
+    } else if (c.type == 24) {
+      sqQ.clear();
     } else if (c.type == 21) {
       sqWait = waitFrames(c, blockNs);
-      sqPos = 0; sqIdx = 0; sqBeatPos = 0;
+      sqPos = 0; sqIdx = 0; sqBeatPos = 0; sqQ.clear(); sqGen = 0; sqEnded = false;
       sqCountTotal = Math.max(0, c.key); sqCountLeft = sqCountTotal;
       sqBeatFrames = Math.max(1, (int) Math.round(c.ls * sr));
       sqRun = true;
     } else if (c.type == 22) {
-      sqRun = false; sqCountLeft = 0;
+      sqRun = false; sqCountLeft = 0; sqQ.clear();
     }
   }
 
@@ -449,12 +478,20 @@ public class NAMixer {
       }
       if (sqLen <= 0) return;
       int n = Math.min(remain, sqLen - sqPos);
+      int bar = sqBeatFrames * 4;
+      if (!sqQ.isEmpty() && bar > 0) { int toBar = bar - (sqPos % bar); if (toBar < n) n = toBar; }   // con algo en la cola se corta el bloque en cada limite de compas
       while (sqIdx < sqF.length && sqF[sqIdx] < sqPos + n) {
         if (sqF[sqIdx] >= sqPos) seqFire(sqIdx, off + (sqF[sqIdx] - sqPos));
         sqIdx++;
       }
       sqPos += n; off += n; remain -= n;
-      if (sqPos >= sqLen) { sqPos = 0; sqIdx = 0; }
+      boolean wrap = sqPos >= sqLen;
+      if (wrap) { sqPos = 0; sqIdx = 0; }
+      if (wrap || (bar > 0 && sqPos % bar == 0)) {
+        if (!sqQ.isEmpty()) {
+          Pat p = sqQ.poll(); installPat(p); sqEnd = p.end; sqPos = 0; sqIdx = 0; sqGen++;
+        } else if (wrap && sqEnd) { sqRun = false; sqEnded = true; return; }     // el final termino: se detiene
+      }
     }
   }
 

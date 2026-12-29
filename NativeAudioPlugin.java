@@ -198,7 +198,22 @@ public class NativeAudioPlugin extends Plugin {
     int n = a == null ? 0 : a.length();
     float[] e = new float[n];
     for (int i = 0; i < n; i++) e[i] = (float) a.optDouble(i, 0);
-    eng.mixer.seqLoad(call.getDouble("len", 1.0), e);
+    eng.mixer.seqLoad(call.getDouble("len", 1.0), e, call.getBoolean("end", false));
+  }
+
+  @PluginMethod(returnType = PluginMethod.RETURN_NONE)
+  public void seqQueue(PluginCall call) {
+    if (eng == null) return;
+    org.json.JSONArray a = call.getArray("e");
+    int n = a == null ? 0 : a.length();
+    float[] e = new float[n];
+    for (int i = 0; i < n; i++) e[i] = (float) a.optDouble(i, 0);
+    eng.mixer.seqQueue(call.getDouble("len", 1.0), e, call.getBoolean("end", false));
+  }
+
+  @PluginMethod(returnType = PluginMethod.RETURN_NONE)
+  public void seqQClear(PluginCall call) {
+    if (eng != null) eng.mixer.seqQClear();
   }
 
   @PluginMethod(returnType = PluginMethod.RETURN_NONE)
@@ -217,6 +232,9 @@ public class NativeAudioPlugin extends Plugin {
     JSObject o = new JSObject();
     o.put("run", eng != null && eng.mixer.seqRunning());
     o.put("pos", eng == null ? 0 : eng.mixer.seqPosFrames());
+    o.put("len", eng == null ? 0 : eng.mixer.seqLenFrames());
+    o.put("gen", eng == null ? 0 : eng.mixer.seqGen());
+    o.put("ended", eng != null && eng.mixer.seqEnded());
     call.resolve(o);
   }
 
