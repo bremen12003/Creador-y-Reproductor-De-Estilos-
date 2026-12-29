@@ -130,6 +130,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
   <div class="expr"><label class="b3 expb" for="styFile">📂 Cargar un estilo .sty para editarlo</label><input type="file" id="styFile" style="display:none"></div>
   <div class="expr"><label class="b3 expb" for="moldFile">1 · Elegir molde .sty</label><input type="file" id="moldFile" style="display:none"><input id="styName" value="CUMBIA" maxlength="20" aria-label="Nombre del estilo"></div>
   <div class="expr"><button class="b3 expb" id="expGo">2 · Exportar</button><button class="b3 expb" id="expX">Cerrar</button></div>
+  <div class="expr"><button class="b3 expb" id="expKorg">🎹 Exportar para Korg Pa600–Pa1000 (.mid)</button></div>
   <small>Al cargar un estilo, también queda como molde. El molde aporta la cabecera, el CASM y los bloques extra; lo grabado va en los canales 9-16.</small>
 </div>
   <div class="status" id="status">Carga un SF2 y empieza a grabar.</div>
@@ -968,6 +969,67 @@ $("expGo").onclick=()=>{
    "Secciones: "+r.sections.map(s=>s.name+" ("+s.bars+")").join(", ")+"<br>Voces: "+r.voices.join(" · ")+
    (muted.length?"<br>Pistas silenciadas que no se exportaron: "+muted.join(", "):"")+(r.warn.length?"<br><span style='color:var(--org)'>"+r.warn.join("<br>")+"</span>":""));
   status(nm+".sty exportado");
+ }catch(err){console.error(err);drawExp("<span style='color:var(--org)'>No se pudo exportar: "+(err.message||err)+"</span>")}
+};
+/* ---------- Exportar para Korg Pa600 a Pa1000: un SMF formato 0 "separado por marcadores" (v1cv1, f1cv1, i1cv1, e1cv1) ----------
+   La Pa lo convierte en estilo con Style/Pad Record > Import SMF. No lleva molde.
+   Canales de Korg (Pa588/Pa4X): 9 Bass, 10 Drum, 11 Percussion, 12-16 Accompaniment 1-5. */
+const KORG_CH={10:8,9:9,8:10,11:11,12:12,13:13,14:14,15:15};      /* canal (0-15) de nuestra pista → canal de Korg */
+const KORG_SEC={"Main A":"v1cv1","Main B":"v2cv1","Main C":"v3cv1","Main D":"v4cv1","Fill AA":"f1cv1","Fill BB":"f2cv1","Intro A":"i1cv1","Intro B":"i2cv1","Ending A":"e1cv1","Ending B":"e2cv1"};
+function buildKorg(){
+ const D=480,f=D/PPQ,rd=x=>Math.max(0,Math.round(x*f)),out=[],skipped=[],used=new Set(),secs=[];let cur=0,notes=0;
+ const add=(t,ord,e)=>out.push({t,ord,i:out.length,e});
+ for(const sn of SECN){
+  const S=SEC[sn],has=TRK.some(t=>!t.mute&&evs(t.ch,sn).length);
+  if(!has)continue;
+  if(!KORG_SEC[sn]){skipped.push(sn);continue}
+  const len=S.bars*4*D,items=[];
+  for(const t of TRK){
+   if(t.mute)continue;const kc=KORG_CH[t.ch];
+   for(const v of evs(t.ch,sn)){
+    if(v.tick<0||v.tick*f>=len)continue;
+    const on=rd(v.tick),dur=t.kind==="drum"?Math.round(D/8):Math.max(Math.round(D/32),rd(v.dur||24));
+    items.push({ch:kc,n:v.n,v:Math.max(1,Math.min(127,Math.round((v.vel|0)*(t.kind==="drum"?((t.dv&&t.dv[v.n]!=null)?t.dv[v.n]:1):1)))),on,off:Math.min(len,on+dur)});
+    used.add(t.ch);
+   }
+  }
+  const by={};for(const it of items)(by[it.ch*128+it.n]=by[it.ch*128+it.n]||[]).push(it);
+  add(cur,1,{m:1,ty:6,d:Uint8Array.from(ascii(KORG_SEC[sn]))});
+  for(const k in by){const l=by[k].sort((x,y)=>x.on-y.on);
+   for(let i=0;i<l.length;i++){
+    if(i+1<l.length&&l[i+1].on===l[i].on)continue;
+    if(i+1<l.length&&l[i].off>l[i+1].on)l[i].off=l[i+1].on;
+    if(l[i].off<=l[i].on)l[i].off=Math.min(len,l[i].on+1);
+    add(cur+l[i].on,3,{c:1,st:0x90|l[i].ch,k:0x90,ch:l[i].ch,d1:l[i].n,d2:l[i].v});
+    add(cur+l[i].off,0,{c:1,st:0x80|l[i].ch,k:0x80,ch:l[i].ch,d1:l[i].n,d2:0});notes++}}
+  secs.push(KORG_SEC[sn]+" ("+sn+", "+S.bars+")");cur+=len;
+ }
+ if(!secs.length)throw new Error("No hay nada grabado en secciones que Korg acepte (Main, Fill AA/BB, Intro A/B, Ending A/B)");
+ add(0,0,{m:1,ty:0x51,d:Uint8Array.from(u32(Math.round(60000000/bpm)).slice(1))});
+ add(0,0,{m:1,ty:0x58,d:Uint8Array.from([4,2,24,8])});
+ const voices=[];
+ for(const t of TRK){
+  if(!used.has(t.ch)||t.kind==="drum")continue;     /* el kit de batería lo deja como está en la Pa */
+  const v=voiceOf(t),kc=KORG_CH[t.ch];
+  add(0,0,{c:1,st:0xB0|kc,k:0xB0,ch:kc,d1:0,d2:0});add(0,0,{c:1,st:0xB0|kc,k:0xB0,ch:kc,d1:32,d2:0});
+  add(0,0,{c:1,st:0xC0|kc,k:0xC0,ch:kc,d1:Math.max(0,Math.min(127,v.prog)),d2:0});
+  voices.push(t.name+" → GM "+v.prog);
+ }
+ add(cur,4,{m:1,ty:0x2F,d:new Uint8Array(0)});
+ out.sort((x,y)=>x.t-y.t||x.ord-y.ord||x.i-y.i);
+ const trk=[];let last=0;
+ for(const o of out){vlqB(o.t-last).forEach(b=>trk.push(b));evBytes(o.e).forEach(b=>trk.push(b));last=o.t}
+ const file=[...ascii("MThd"),...u32(6),0,0,0,1,(D>>8)&255,D&255,...ascii("MTrk"),...u32(trk.length),...trk];
+ return {bytes:Uint8Array.from(file),notes,secs,skipped,voices};
+}
+$("expKorg").onclick=()=>{
+ try{
+  const nm=($("styName").value||"CUMBIA").replace(/[^A-Za-z0-9 _-]/g,"").trim().slice(0,20)||"CUMBIA";
+  const r=buildKorg(),blob=new Blob([r.bytes],{type:"audio/midi"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download=nm+".mid";document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},4000);
+  drawExp("<b>"+nm+".mid</b> para Korg ("+Math.round(r.bytes.length/1024*10)/10+" KB, "+r.notes+" notas)<br>Secciones: "+r.secs.join(", ")+(r.voices.length?"<br>Voces: "+r.voices.join(" · "):"")+
+   (r.skipped.length?"<br><span style='color:var(--org)'>No caben en Korg y no se exportaron: "+r.skipped.join(", ")+"</span>":"")+"<br>En la Pa: Style/Pad Record → Import/Export → Import SMF.");
+  status(nm+".mid exportado para Korg");
  }catch(err){console.error(err);drawExp("<span style='color:var(--org)'>No se pudo exportar: "+(err.message||err)+"</span>")}
 };
 /*EXPORT-END*/
