@@ -127,13 +127,12 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
     <span class="pos" id="pos"></span>
   </div>
   <div id="cps"></div>
-  <div id="exp"><b>Estilos .sty</b>
+  <div id="exp"><b>Estilos</b>
+  <div class="expr"><input id="styName" value="CUMBIA" maxlength="20" aria-label="Nombre del estilo" style="height:44px"></div>
+  <div class="expr"><label class="b3 expb" for="styFile" style="height:48px">📂 Cargar estilo (Yamaha .sty · Korg .mid)</label><input type="file" id="styFile" multiple accept=".sty,.mid,.midi,.STY,.MID" style="display:none"></div>
+  <div class="expr"><button class="b3 expb" id="expGo" style="height:48px">💾 Guardar Yamaha</button><button class="b3 expb" id="expKorg" style="height:48px">💾 Guardar Korg</button></div>
+  <div class="expr"><button class="b3 expb" id="expX">Cerrar</button></div>
   <div id="expInfo"></div>
-  <div class="expr"><label class="b3 expb" for="styFile">📂 Cargar un estilo .sty para editarlo</label><input type="file" id="styFile" style="display:none"></div>
-  <div class="expr"><label class="b3 expb" for="moldFile">1 · Elegir molde .sty</label><input type="file" id="moldFile" style="display:none"><input id="styName" value="CUMBIA" maxlength="20" aria-label="Nombre del estilo"></div>
-  <div class="expr"><button class="b3 expb" id="expGo">2 · Exportar</button><button class="b3 expb" id="expX">Cerrar</button></div>
-  <div class="expr"><button class="b3 expb" id="expKorg">🎹 Exportar para Korg Pa600–Pa1000 (.mid)</button></div>
-  <small>Al cargar un estilo, también queda como molde. El molde aporta la cabecera, el CASM y los bloques extra; lo grabado va en los canales 9-16.</small>
 </div>
   <div class="status" id="status">Carga un SF2 y empieza a grabar.</div>
 </div>
@@ -954,34 +953,24 @@ function verifySty(bytes,exp){
 let MOLD=null,moldName="";
 function b64enc(u){let s="";for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)}
 function b64dec(s){const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
-function moldLine(){
- if(!MOLD)return "Molde: <b>ninguno</b>. Elige uno de tus estilos .sty (de preferencia uno SFF2 con CASM).";
- return "Molde: <b>"+moldName+"</b> · "+MOLD.fmt+" · CASM "+(MOLD.hasCASM?"✓":"✗")+" · canales con modelo: "+(MOLD.chans.map(c=>c+1).join(", ")||"ninguno");
-}
-function drawExp(msg){$("expInfo").innerHTML=moldLine()+(msg?"<br>"+msg:"");$("expGo").disabled=!MOLD;$("expGo").style.opacity=MOLD?1:.45}
+const BASE_STY="TVRoZAAAAAYAAAABB4BNVHJrAAAA6wD/WAQEAhgIAP9RAwknwAD/BgRTRkYyAP8DIFVzZXJVc2JTdHlsZTAwMS5zdHkAAAAAAAAAAAAAAAAAAPANQ3YaEAEBAQEBAQEB9wDwCENzOREARgD3APARQ3MBUQUAAQgAAAAAAAAAAPcA8BFDcwFRBQACCAAAAAAAAAAA9wD/BgRTSW50APAFfn8JAfcAuQB/ALkgAADJAAC4AH8AuCAAAMgAAPAJQxBMAgEAARD3APAIQxBMAgELAfcA8AhDEEwCASsB9wDwCEMQTAgIBwP3APAIQxBMCAkHAve8AP8GBk1haW4gQQD/LwBDQVNNAAABl0NTRUcAAAGPU2RlYwAAAAZNYWluIEFDdGIyAAAALwdCYXNzICAgIAoAD/8D/////wACAH8AgQMcfwQAgQMcfwQAgQMcfwQAAAAAAAAAQ3RiMgAAAC8IUmh5dGhtMSAIAA//B/////8AAgB/AQAGAH8BAQAGAH8BAQAGAH8BAAAAAAAAAEN0YjIAAAAvCVJoeXRobTIgCQAP/wf/////AAIAfwEABgB/AQEABgB/AQEABgB/AQAAAAAAAABDdGIyAAAALwpCYXNzICAgIAoAD/8D/////wACAH8AgQMbfwQAgQMbfwQAgQMbfwQAAAAAAAAAQ3RiMgAAAC8LQ2hvcmQxICALAA//A/////8AAgB/AAIHH0UBAAIHH0UBAAIHH0UBAAAAAAAAAEN0YjIAAAAvDENob3JkMiAgDAAP/wP/////AAIAfwECBwB/AQECBwB/AQECBwB/AQAAAAAAAABDdGIyAAAALw9QaHJhc2UyIA8AD/8D/////wAAAH8AAQcAfwEAAQcAfwEAAQcAfwEAAAAAAAAA";
+let BASE=null;
+function getMold(){if(MOLD)return MOLD;if(!BASE)BASE=parseMold(b64dec(BASE_STY).buffer);return BASE}
+function drawExp(msg,det){$("expInfo").innerHTML=(msg?"<div style='margin-top:8px'>"+msg+"</div>":"")+(det?"<details style='margin-top:6px'><summary>Ver detalles</summary>"+det+"</details>":"")}
 try{const m=JSON.parse(localStorage.getItem("est_mold12")||"null");if(m&&m.b64){const u=b64dec(m.b64);MOLD=parseMold(u.buffer);moldName=m.name||"molde.sty"}}catch(e){MOLD=null}
 try{const n=localStorage.getItem("est_styname12");if(n)$("styName").value=n}catch(e){}
 $("expBtn").onclick=()=>{drawExp("");$("exp").style.display="block"};
 $("expX").onclick=()=>{$("exp").style.display="none"};
-$("moldFile").onchange=async e=>{
- const file=e.target.files[0];if(!file)return;
- try{
-  const buf=await file.arrayBuffer();MOLD=parseMold(buf);moldName=file.name;
-  try{localStorage.setItem("est_mold12",JSON.stringify({name:file.name,b64:b64enc(new Uint8Array(buf))}))}catch(x){}
-  drawExp(MOLD.hasCASM?"Molde listo.":"<span style='color:var(--org)'>Este molde no trae CASM: no sirve.</span>");
- }catch(err){MOLD=null;drawExp("<span style='color:var(--org)'>"+(err.message||err)+"</span>")}
- e.target.value="";
-};
 $("expGo").onclick=()=>{
  try{
   const nm=($("styName").value||"CUMBIA").replace(/[^A-Za-z0-9 _-]/g,"").trim().slice(0,20)||"CUMBIA";
   try{localStorage.setItem("est_styname12",nm)}catch(x){}
-  const r=buildSty(MOLD,nm),v=verifySty(r.bytes,r);
+  const r=buildSty(getMold(),nm),v=verifySty(r.bytes,r);
   const blob=new Blob([r.bytes],{type:"application/octet-stream"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download=nm+".sty";document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},4000);
   const muted=TRK.filter(t=>t.mute&&SECN.some(sn=>evs(t.ch,sn).length)).map(t=>t.name);
-  drawExp("<b>"+nm+".sty</b> listo ("+Math.round(r.bytes.length/1024*10)/10+" KB): "+v.sections+" secciones, "+v.notes+" notas, CASM "+v.casm+(v.cntt?" · Cntt "+v.cntt:"")+" ✓ (revisado al releerlo)<br>"+
-   "Secciones: "+r.sections.map(s=>s.name+" ("+s.bars+")").join(", ")+"<br>Voces: "+r.voices.join(" · ")+
+  drawExp("✓ <b>"+nm+".sty</b> guardado ("+v.notes+" notas, "+v.sections+" secciones)",
+   "Secciones: "+r.sections.map(x=>x.name+" ("+x.bars+")").join(", ")+"<br>Voces: "+r.voices.join(" · ")+(MOLD?"<br>Molde: "+moldName:"<br>Molde: básico de la app")+
    (muted.length?"<br>Pistas silenciadas que no se exportaron: "+muted.join(", "):"")+(r.warn.length?"<br><span style='color:var(--org)'>"+r.warn.join("<br>")+"</span>":""));
   status(nm+".sty exportado");
  }catch(err){console.error(err);drawExp("<span style='color:var(--org)'>No se pudo exportar: "+(err.message||err)+"</span>")}
@@ -990,7 +979,7 @@ $("expGo").onclick=()=>{
    La Pa lo convierte en estilo con Style/Pad Record > Import SMF. No lleva molde.
    Canales de Korg (Pa588/Pa4X): 9 Bass, 10 Drum, 11 Percussion, 12-16 Accompaniment 1-5. */
 const KORG_CH={10:8,9:9,8:10,11:11,12:12,13:13,14:14,15:15};      /* canal (0-15) de nuestra pista → canal de Korg */
-const KORG_SEC={"Main A":"v1cv1","Main B":"v2cv1","Main C":"v3cv1","Main D":"v4cv1","Fill AA":"f1cv1","Fill BB":"f2cv1","Intro A":"i1cv1","Intro B":"i2cv1","Ending A":"e1cv1","Ending B":"e2cv1"};
+const KORG_SEC={"Main A":"v1cv1","Main B":"v2cv1","Main C":"v3cv1","Main D":"v4cv1","Fill AA":"f1cv1","Fill BB":"f2cv1","Fill CC":"f3cv1","Fill DD":"f4cv1","Intro A":"i1cv1","Intro B":"i2cv1","Intro C":"i3cv1","Ending A":"e1cv1","Ending B":"e2cv1","Ending C":"e3cv1"};
 function buildKorg(){
  const D=480,f=D/PPQ,rd=x=>Math.max(0,Math.round(x*f)),out=[],skipped=[],used=new Set(),secs=[];let cur=0,notes=0;
  const add=(t,ord,e)=>out.push({t,ord,i:out.length,e});
@@ -1019,7 +1008,7 @@ function buildKorg(){
     add(cur+l[i].off,0,{c:1,st:0x80|l[i].ch,k:0x80,ch:l[i].ch,d1:l[i].n,d2:0});notes++}}
   secs.push(KORG_SEC[sn]+" ("+sn+", "+S.bars+")");cur+=len;
  }
- if(!secs.length)throw new Error("No hay nada grabado en secciones que Korg acepte (Main, Fill AA/BB, Intro A/B, Ending A/B)");
+ if(!secs.length)throw new Error("No hay nada grabado en secciones que Korg acepte (Main, Fill, Intro, Ending)");
  add(0,0,{m:1,ty:0x51,d:Uint8Array.from(u32(Math.round(60000000/bpm)).slice(1))});
  add(0,0,{m:1,ty:0x58,d:Uint8Array.from(tsBytes())});
  const voices=[];
@@ -1042,8 +1031,8 @@ $("expKorg").onclick=()=>{
   const nm=($("styName").value||"CUMBIA").replace(/[^A-Za-z0-9 _-]/g,"").trim().slice(0,20)||"CUMBIA";
   const r=buildKorg(),blob=new Blob([r.bytes],{type:"audio/midi"}),url=URL.createObjectURL(blob),a=document.createElement("a");
   a.href=url;a.download=nm+".mid";document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},4000);
-  drawExp("<b>"+nm+".mid</b> para Korg ("+Math.round(r.bytes.length/1024*10)/10+" KB, "+r.notes+" notas)<br>Secciones: "+r.secs.join(", ")+(r.voices.length?"<br>Voces: "+r.voices.join(" · "):"")+
-   (r.skipped.length?"<br><span style='color:var(--org)'>No caben en Korg y no se exportaron: "+r.skipped.join(", ")+"</span>":"")+"<br>En la Pa: Style/Pad Record → Import/Export → Import SMF.");
+  drawExp("✓ <b>"+nm+".mid</b> guardado para Korg ("+r.notes+" notas)<br>En la Pa: Style/Pad Record → Import SMF.",
+   "Secciones: "+r.secs.join(", ")+(r.voices.length?"<br>Voces: "+r.voices.join(" · "):"")+(r.skipped.length?"<br>No exportadas: "+r.skipped.join(", "):""));
   status(nm+".mid exportado para Korg");
  }catch(err){console.error(err);drawExp("<span style='color:var(--org)'>No se pudo exportar: "+(err.message||err)+"</span>")}
 };
@@ -1209,7 +1198,14 @@ function readStyle(M){
  return res;
 }
 async function importSty(file){
- const buf=await file.arrayBuffer(),M=parseMold(buf),R=readStyle(M);
+ const buf=await file.arrayBuffer();
+ const h=new Uint8Array(buf,0,Math.min(4,buf.byteLength));
+ if(h[0]===1&&h[1]===0&&h[2]===1&&h[3]===0x14)throw new Error("Ese es un estilo nativo de Korg (.STY) y el teclado lo guarda cerrado. En la Pa expórtalo como .mid (Style/Pad Record → Export) y carga ese .mid");
+ const M=parseMold(buf),R=readStyle(M);
+ return applyStyle(R,file.name,M,buf);
+}
+async function applyStyle(R,fname,M,buf){
+ const file={name:fname};
  if(SECN.some(hasAny)&&!confirm("Cargar «"+file.name+"» reemplaza lo que tienes grabado (se puede deshacer en ⧉). ¿Seguir?"))return null;
  if(mode!=="stop")await stopAll(true);
  SNAP=snapState();
@@ -1226,8 +1222,8 @@ async function importSty(file){
   if(sfN){t.pi=resolvePreset(sfN,drum,prog);vtxt.push(t.name+": "+(sfN.phdr[t.pi].name||"voz"))}
   else{(savedVoices=savedVoices||{})[t.ch]={bank:drum?128:0,preset:prog}}
  }
- MOLD=M;moldName=file.name;
- try{localStorage.setItem("est_mold12",JSON.stringify({name:file.name,b64:b64enc(new Uint8Array(buf))}))}catch(x){}
+ if(M){MOLD=M;moldName=file.name;
+ try{localStorage.setItem("est_mold12",JSON.stringify({name:file.name,b64:b64enc(new Uint8Array(buf))}))}catch(x){}}
  for(const k in SESS)delete SESS[k];PEND=[];
  secN=SECN.find(n=>R.secs[n]&&R.secs[n].tr&&Object.values(R.secs[n].tr).some(a=>a.length))||"Main A";
  drawSecs();drawLeds();fillVoices();buildSurface();rebuild();save();
@@ -1235,15 +1231,100 @@ async function importSty(file){
  const nsec=Object.keys(R.secs).length;
  return {nsec,notes:R.notes,skipped:R.skipped,cut:R.cut,vtxt,sf:!!sfN,name:nm,meter:R.meter};
 }
+/* ---------- Cargar estilo Korg (.mid exportado por la Pa, o el nuestro): una sección por archivo, o varias con marcadores v1cv1... ---------- */
+const KINV={8:10,9:9,10:8,11:11,12:12,13:13,14:14,15:15};      /* canal Korg (0-15) → nuestra pista */
+function korgName(k,n){const L="ABCD"[n-1];if(!L)return null;
+ if(k==="v")return "Main "+L;if(k==="f")return "Fill "+L+L;if(k==="i")return n<=3?"Intro "+L:null;if(k==="e")return n<=3?"Ending "+L:null;return null}
+function korgLabel(s){
+ s=String(s);let m,r=null;
+ if((m=/(?:^|[^a-z])(?:fill|fil|f)\s*([1-4])/i.exec(s)))r={k:"f",n:+m[1]};
+ else if((m=/(?:^|[^a-z])(?:intro|int|i)\s*([1-3])/i.exec(s)))r={k:"i",n:+m[1]};
+ else if((m=/(?:^|[^a-z])(?:ending|end|e)\s*([1-3])/i.exec(s)))r={k:"e",n:+m[1]};
+ else if(/(?:^|[^a-z])(?:break|brk)/i.test(s))r={k:"b",n:1};
+ else if((m=/(?:^|[^a-z])(?:variation|var|v)\s*([1-4])/i.exec(s)))r={k:"v",n:+m[1]};
+ if(!r)return null;
+ m=/cv\s*([1-6])/i.exec(s);r.cv=m?+m[1]:1;return r}
+function readKorgFiles(items){
+ const R={bpm:null,name:"",secs:{},skipped:[],cut:[],voices:{},notes:0,meter:"4/4"};let first=true;
+ for(const it of items){
+  const a=new Uint8Array(it.buf),dv=new DataView(it.buf);
+  if(a.length<14||String.fromCharCode(a[0],a[1],a[2],a[3])!=="MThd")throw new Error(it.name+" no es un archivo MIDI");
+  const nt=dv.getUint16(10),D=dv.getUint16(12);if(D&0x8000)throw new Error(it.name+": usa tiempo SMPTE");
+  let pos=8+dv.getUint32(4);const evts=[];
+  for(let i=0;i<nt&&pos+8<=a.length;i++){
+   const len=dv.getUint32(pos+4),ev=readEvents(a,pos+8,Math.min(pos+8+len,a.length));pos+=8+len;
+   const tn=ev.find(e=>e.m&&e.ty===3),nm=tn?String.fromCharCode(...tn.d):"";
+   if(/CV\s*[2-6]/i.test(nm))continue;
+   for(const e of ev)evts.push(e);
+  }
+  if(first){
+   for(const e of evts){
+    if(e.m&&e.ty===0x58){const k=e.d[0]+"/"+(1<<e.d[1]);if(!METERS[k])throw new Error("El estilo está en "+k+"; la app maneja "+Object.keys(METERS).join(", "));R.meter=k}
+    if(e.m&&e.ty===0x51&&R.bpm===null)R.bpm=Math.max(40,Math.min(240,Math.round(60000000/((e.d[0]<<16)|(e.d[1]<<8)|e.d[2]))));
+    if(e.m&&e.ty===3&&!R.name){const t=String.fromCharCode(...e.d);if(/^SN:/i.test(t))R.name=t.slice(3).trim()}
+   }
+   R.name=R.name||"ESTILO KORG";
+   first=false;
+  }
+  const cur={};
+  for(const e of evts){   /* voces: primer programa de cada canal 9-16 */
+   if(!e.c||e.ch<8)continue;const oc=KINV[e.ch],c=cur[e.ch]=cur[e.ch]||{},v=R.voices[oc]=R.voices[oc]||{};
+   if(e.k===0xB0&&e.d1===0)c.msb=e.d2;else if(e.k===0xB0&&e.d1===32)c.lsb=e.d2;
+   else if(e.k===0xB0&&e.d1===7&&v.vol===undefined)v.vol=e.d2;
+   else if(e.k===0xC0&&v.prog===undefined){v.prog=e.d1;v.msb=c.msb||0;v.lsb=c.lsb||0}
+  }
+  const bar=METERS[R.meter].bq*D,isN=e=>e.c&&e.ch>=8&&(e.k===0x90||e.k===0x80);
+  let lastT=0;for(const e of evts)if(isN(e)&&e.t>lastT)lastT=e.t;
+  const marks=evts.filter(e=>e.m&&(e.ty===6||e.ty===1)&&/^[vfie][1-4]cv[1-6]$/i.test(String.fromCharCode(...e.d).trim())).sort((x,y)=>x.t-y.t);
+  let segs=[];
+  if(marks.length){marks.forEach((mk,i)=>{const lb=korgLabel(String.fromCharCode(...mk.d).trim()),st=mk.t,en=i+1<marks.length?marks[i+1].t:Math.max(lastT,st+1);
+   segs.push({lb,st,bars:Math.max(1,Math.round((en-st)/bar)),label:String.fromCharCode(...mk.d).trim()})})}
+  else{
+   let lb=korgLabel(it.name);
+   if(!lb)for(const e of evts){if(e.m&&(e.ty===1||e.ty===3)){lb=korgLabel(String.fromCharCode(...e.d));if(lb)break}}
+   segs.push({lb,st:0,bars:Math.max(1,Math.ceil(lastT/bar-0.2)),label:it.name});
+  }
+  for(const sg of segs){
+   if(!sg.lb){R.skipped.push(sg.label);continue}
+   if(sg.lb.cv!==1){R.skipped.push(sg.label+" (CV "+sg.lb.cv+")");continue}
+   const sn=korgName(sg.lb.k,sg.lb.n);if(!sn){R.skipped.push(sg.label+(sg.lb.k==="b"?" (Break: la app no lo tiene)":""));continue}
+   if(R.secs[sn]){R.skipped.push(sg.label+" (repetida)");continue}
+   let bars=sg.bars;if(bars>8){R.cut.push(sn+" ("+bars+" compases)");bars=8}
+   const lt=bars*METERS[R.meter].bq*PPQ,en=sg.st+bars*bar+bar/4,open={},tr={};
+   const put=(ch,t0,n,v,dur)=>{let tk=Math.round(t0*PPQ/D);if(tk>=lt){if(tk>=lt+PPQ/4)return;tk=lt-1}(tr[ch]=tr[ch]||[]).push({tick:tk,raw:tk,n,vel:v,dur});R.notes++};
+   for(const e of evts){
+    if(e.t<sg.st||e.t>=en||!isN(e))continue;const key=e.ch*128+e.d1;
+    if(e.k===0x90&&e.d2>0)(open[key]=open[key]||[]).push({t:e.t,v:e.d2});
+    else{const o=(open[key]||[]).shift();if(!o)continue;const oc=KINV[e.ch],trk=trkOf(oc);if(!trk)continue;
+     put(oc,o.t-sg.st,e.d1,o.v,trk.kind==="drum"?0:Math.max(12,Math.round((e.t-o.t)*PPQ/D)))}
+   }
+   for(const key in open)for(const o of open[key]){const oc=KINV[Math.floor(key/128)],trk=trkOf(oc);if(!trk)continue;
+    put(oc,o.t-sg.st,key%128,o.v,trk.kind==="drum"?0:Math.max(12,Math.round((sg.st+bars*bar-o.t)*PPQ/D)))}
+   for(const ch in tr)tr[ch].sort((x,y)=>x.tick-y.tick||x.n-y.n);
+   if(!Object.keys(tr).length){R.skipped.push(sg.label+" (vacía)");continue}
+   R.secs[sn]={bars,tr};
+  }
+ }
+ if(!Object.keys(R.secs).length)throw new Error("No encontré secciones con notas en los canales 9-16 (nombra los archivos como V1, V2, Fil1, Int1, End1…)");
+ return R;
+}
 $("styFile").onchange=async e=>{
- const file=e.target.files[0];e.target.value="";if(!file)return;
+ const files=[...e.target.files];e.target.value="";if(!files.length)return;
  try{
-  const r=await importSty(file);if(!r){drawExp("");return}
-  const msg="<b>"+file.name+"</b> cargado: "+r.nsec+" secciones, "+r.notes+" notas. Ya está listo para editar y también quedó de molde."+"<br>Compás: "+r.meter+"."+
-   (r.sf?"<br>Voces (del SF2 que tienes): "+r.vtxt.join(" · ")+". Cámbialas pista por pista si no te gustan.":"<br>Falta cargar el SF2 para escucharlo.")+
-   (r.skipped.length?"<br>No entraron (la app no las usa): "+[...new Set(r.skipped)].join(", "):"")+
-   (r.cut.length?"<br><span style='color:var(--org)'>Se cortó a 8 compases: "+r.cut.join(", ")+"</span>":"");
-  drawExp(msg);status(file.name+" cargado: "+r.nsec+" secciones, "+r.notes+" notas");
+  const isY=files.length===1&&/\.sty$/i.test(files[0].name);
+  let r,label;
+  if(isY){r=await importSty(files[0]);label=files[0].name}
+  else{
+   const items=[];for(const f of files)items.push({name:f.name,buf:await f.arrayBuffer()});
+   const h=new Uint8Array(items[0].buf,0,4);
+   if(h[0]===1&&h[1]===0&&h[2]===1&&h[3]===0x14)throw new Error("Ese es un estilo nativo de Korg (.STY): el teclado lo guarda cerrado. En la Pa expórtalo como .mid (Style/Pad Record → Export) y carga ese .mid");
+   const R=readKorgFiles(items);label=files.length>1?files.length+" archivos Korg":files[0].name;
+   r=await applyStyle(R,label,null,null);
+  }
+  if(!r){drawExp("");return}
+  const det=(r.sf?"Voces: "+r.vtxt.join(" · "):"")+(r.skipped.length?"<br>No entraron: "+[...new Set(r.skipped)].join(", "):"")+(r.cut.length?"<br><span style='color:var(--org)'>Se cortó a 8 compases: "+r.cut.join(", ")+"</span>":"");
+  drawExp("✓ <b>"+label+"</b> cargado: "+r.nsec+" secciones, "+r.notes+" notas · "+r.meter+(r.sf?"":"<br>Falta cargar el SF2 para escucharlo."),det);
+  status(label+" cargado: "+r.nsec+" secciones, "+r.notes+" notas");
  }catch(err){console.error(err);drawExp("<span style='color:var(--org)'>No se pudo cargar: "+(err.message||err)+"</span>")}
 };
 /* Compás de todo el estilo: lo que quede fuera del nuevo largo se recorta (se puede deshacer en ⧉) */
