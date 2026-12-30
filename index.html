@@ -85,6 +85,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 #exp>b{color:var(--yel);font-size:13px}#exp small{display:block;color:var(--mut);font-size:10px;margin-top:6px}
 .expr{display:flex;gap:6px;margin-top:8px}.expb{flex:1;height:40px;display:flex;align-items:center;justify-content:center;font-size:13px;border-radius:10px}
 #cps{position:fixed;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:61;background:#0b1f13;border:1px solid var(--org);border-radius:12px;padding:10px 12px;font-size:12px;color:var(--txt);box-shadow:0 8px 30px #000c;display:none;max-height:85vh;overflow-y:auto}
+#drm{position:fixed;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:62;background:#0b1f13;border:1px solid var(--org);border-radius:12px;padding:10px 12px;font-size:12px;color:var(--txt);box-shadow:0 8px 30px #000c;display:none;max-height:88vh;overflow-y:auto}
+#drm>b{color:var(--yel);font-size:13px}.drr{display:grid;grid-template-columns:1fr 14px 40px 1fr 40px;gap:4px;align-items:center}.drr .b3{height:42px;font-size:12px;padding:0 4px;line-height:1.1}.drr .s{font-size:15px}.drr.ch .b3:nth-child(4){outline:2px solid var(--yel)}.drr small{opacity:.7;font-size:10px}
 #cps>b{color:var(--yel);font-size:13px}.cpi{color:var(--mut);font-size:11px;margin:2px 0 4px}.cpg{display:flex;flex-direction:column;gap:6px;margin-top:6px}.cpg .expb{height:auto;min-height:44px;padding:6px 10px;text-align:center;line-height:1.25}.cpd{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}.cpd .b3{height:44px;font-size:12px}
 #styName{flex:1;min-width:0;height:40px;border-radius:10px;border:1px solid #2f5e3c;background:#08170e;color:var(--txt);font-size:14px;text-align:center;padding:0 8px;font-family:inherit;text-transform:uppercase}
 #diag{position:fixed;left:8px;right:8px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:50;background:#0b1f13;border:1px solid var(--yel);border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.5;color:var(--txt);box-shadow:0 8px 30px #000c;display:none;white-space:pre-wrap}
@@ -127,6 +129,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
     <span class="pos" id="pos"></span>
   </div>
   <div id="cps"></div>
+  <div id="drm"></div>
   <div id="exp"><b>Estilos</b>
   <div class="expr"><input id="styName" value="CUMBIA" maxlength="20" aria-label="Nombre del estilo" style="height:44px"></div>
   <div class="expr"><label class="b3 expb" for="styFile" style="height:48px">📂 Cargar estilo (Yamaha .sty · Korg .mid)</label><input type="file" id="styFile" multiple accept=".sty,.mid,.midi,.STY,.MID" style="display:none"></div>
@@ -1124,6 +1127,7 @@ function drawCp(){
    '<button class="b3 expb" data-a="trk">Copiar la pista «'+t.name+'» a otra sección…</button>'+
    '<button class="b3 expb" data-a="sec">Copiar toda la sección '+secN+' a otra…</button>'+
    '<button class="b3 expb" data-a="dtrk">Borrar la pista «'+t.name+'» en '+secN+'</button>'+
+   (drum?'<button class="b3 expb" data-a="drm">🥁 Ajustar batería (mover golpes a otra tecla · automático)</button>':"")+
    (drum?'<button class="b3 expb" data-a="dpad">Borrar solo «'+(DRN[n]||"Nota "+n)+'» de la batería (lo demás se queda)</button>':"")+
    '<button class="b3 expb" data-a="dsec">Borrar toda la sección '+secN+'</button>'+
    '<button class="b3 expb" data-a="undo"'+(SNAP?"":' disabled style="opacity:.45"')+'>↶ Deshacer el último cambio</button>'+
@@ -1145,7 +1149,7 @@ $("cps").onclick=e=>{
  if(a==="trk"||a==="sec"){cpView=a;drawCp();return}
  if(a==="back"){cpView="menu";drawCp();return}
  $("cps").style.display="none";
- if(a==="dtrk")delTrack();else if(a==="dpad")delPad();else if(a==="dsec")delSection();else if(a==="undo")undoEdit();
+ if(a==="drm")openDrm();else if(a==="dtrk")delTrack();else if(a==="dpad")delPad();else if(a==="dsec")delSection();else if(a==="undo")undoEdit();
 };
 $("cl").onclick=delTrack;
 
@@ -1159,6 +1163,18 @@ function secFromMark(s){
 }
 function readStyle(M){
  const D=M.div,res={bpm:null,name:"",secs:{},skipped:[],cut:[],voices:{},notes:0,meter:"4/4"};let bar=4*D;
+ /* Canales de origen → destino según el CASM (hay estilos, p. ej. convertidos de Korg, que graban en los canales 1-8 o con otro orden) */
+ const SRC={},PRIM={};let remap=false;
+ for(const t of M.tpls){const sc=t.body[0],dc=t.body[9],pr=t.tag==="Ctab"?t.body[13]!==0:true;
+  if(!SRC[sc])SRC[sc]=dc;if(pr)PRIM[sc]=true;if(sc!==dc||sc<8)remap=true}
+ const primDest={};for(const sc in PRIM)primDest[SRC[sc]]=true;
+ const mp=ch=>{
+  if(!remap)return ch>=8?ch:-1;
+  if(SRC[ch]===undefined)return ch>=8?ch:-1;
+  const dc=SRC[ch];if(dc<8)return -1;
+  if(!PRIM[ch]&&dc!==ch&&primDest[dc])return -1;      /* pista secundaria de otro tipo de acorde: la app solo maneja una por pista */
+  return dc;
+ };
  if(!isFinite(M.first))throw new Error("Este estilo no trae secciones (Intro, Main, Fill, Ending)");
  for(const e of M.head){
   if(e.m&&e.ty===0x58){
@@ -1171,7 +1187,7 @@ function readStyle(M){
  /* voces: la primera vez que cada canal 9-16 pide un programa (en la cabecera o, si no, dentro de las secciones) */
  const cur={};
  for(const e of M.evts){
-  if(!e.c||e.ch<8)continue;const c=cur[e.ch]=cur[e.ch]||{},v=res.voices[e.ch]=res.voices[e.ch]||{};
+  const dc=e.c?mp(e.ch):-1;if(dc<0)continue;const c=cur[e.ch]=cur[e.ch]||{},v=res.voices[dc]=res.voices[dc]||{};
   if(e.k===0xB0&&e.d1===0)c.msb=e.d2;else if(e.k===0xB0&&e.d1===32)c.lsb=e.d2;
   else if(e.k===0xB0&&e.d1===7&&v.vol===undefined)v.vol=e.d2;
   else if(e.k===0xC0&&v.prog===undefined){v.prog=e.d1;v.msb=c.msb||0;v.lsb=c.lsb||0}
@@ -1188,16 +1204,16 @@ function readStyle(M){
   const lt=bars*METERS[res.meter].bq*PPQ,open={},tr={};
   const put=(ch,t0,n,v,dur)=>{for(let r=0;r<reps;r++){let tk=Math.round(t0*PPQ/D)+r*beats*PPQ;if(tk>=lt){if(r||tk>=lt+PPQ/4)continue;tk=lt-1}(tr[ch]=tr[ch]||[]).push({tick:tk,raw:tk,n,vel:v,dur});res.notes++}};
   for(const e of M.evts){
-   if(e.t<start||e.t>=end||!e.c||e.ch<8)continue;
+   if(e.t<start||e.t>=end||!e.c||mp(e.ch)<0)continue;
    const key=e.ch*128+e.d1;
    if(e.k===0x90&&e.d2>0){(open[key]=open[key]||[]).push({t:e.t,v:e.d2})}
    else if(e.k===0x80||(e.k===0x90&&e.d2===0)){
-    const o=(open[key]||[]).shift();if(!o)continue;const trk=trkOf(e.ch);if(!trk)continue;
-    put(e.ch,o.t-start,e.d1,o.v,trk.kind==="drum"?0:Math.max(12,Math.round((e.t-o.t)*PPQ/D)));   /* un golpe en el último instante del compás se queda al final del compás */
+    const o=(open[key]||[]).shift();if(!o)continue;const trk=trkOf(mp(e.ch));if(!trk)continue;
+    put(mp(e.ch),o.t-start,e.d1,o.v,trk.kind==="drum"?0:Math.max(12,Math.round((e.t-o.t)*PPQ/D)));   /* un golpe en el último instante del compás se queda al final del compás */
    }
   }
   for(const key in open)for(const o of open[key]){      /* notas que no se cerraron: llegan hasta el final de la sección */
-   const ch=Math.floor(key/128),n=key%128,trk=trkOf(ch);if(!trk)continue;
+   const ch=mp(Math.floor(key/128)),n=key%128,trk=trkOf(ch);if(!trk)continue;
    put(ch,o.t-start,n,o.v,trk.kind==="drum"?0:Math.max(12,Math.round((end-o.t)*PPQ/D)))}
   for(const ch in tr)tr[ch].sort((x,y)=>x.tick-y.tick||x.n-y.n);
   res.secs[sn]={bars,tr};
@@ -1345,6 +1361,77 @@ $("metSel").onchange=async()=>{
  SNAP=snapState();MET=k;
  for(const sn of SECN)for(const ch in SEC[sn].tr)SEC[sn].tr[ch]=SEC[sn].tr[ch].filter(v=>v.tick<SEC[sn].bars*nl);
  drawLeds();rebuild();save();status("Compás "+k+(MT().bt>1?" (el tempo cuenta negras; el click marca cada tres corcheas)":""));
+};
+
+/* ---------- Ajustar batería: mover los golpes de una tecla a otra (para cambiar de kit Korg ↔ Yamaha) ---------- */
+const FAMS=[
+ {k:"bombo",re:/kick|bomb|bass ?dr|\bbd\b/i,ns:[35,36]},{k:"caja",re:/snare|caja|\bsd\b/i,ns:[38,40]},{k:"rim",re:/rim|side ?stick|stick/i,ns:[37]},
+ {k:"palmas",re:/clap|palma/i,ns:[39]},{k:"tom",re:/tom/i,ns:[41,43,45,47,48,50]},{k:"hat",re:/hi.?hat|\bhh\b|hat|charles/i,ns:[42,44,46]},
+ {k:"plat",re:/crash|ride|cymb|splash|china|platillo/i,ns:[49,51,52,53,55,57,59]},{k:"pandero",re:/tamb|pandero/i,ns:[54]},
+ {k:"cencerro",re:/cow|cencerro/i,ns:[56]},{k:"vibra",re:/vibra/i,ns:[58]},{k:"bongo",re:/bong/i,ns:[60,61]},{k:"conga",re:/cong|quinto|tumba/i,ns:[62,63,64]},
+ {k:"timbal",re:/timb/i,ns:[65,66]},{k:"agogo",re:/ag[oó]g/i,ns:[67,68]},{k:"shk",re:/cabasa|marac|shak/i,ns:[69,70,82]},
+ {k:"silbato",re:/whistl|silb/i,ns:[71,72]},{k:"guiro",re:/g[uü]i?ro/i,ns:[73,74]},{k:"clave",re:/clave|block|wood/i,ns:[75,76,77]},
+ {k:"cuica",re:/cu[ií]ca/i,ns:[78,79]},{k:"triang",re:/trian/i,ns:[80,81]}];
+const FAMOF={};FAMS.forEach(f=>f.ns.forEach(n=>FAMOF[n]=f));
+const HSUB={42:/clos|cerr/i,44:/ped/i,46:/open|abier/i};
+let DR=null;
+/* propuesta automática: si la tecla no tiene sonido, o la muestra que hay ahí no es de esa familia (conga, tom…), busca la tecla más cercana del SF2 que sí lo sea */
+function drumAuto(t,used){
+ const map={};used.forEach(n=>map[n]=n);
+ if(!sfN||t.pi<0)return map;
+ const zs=sfN.presetZones(t.pi),nm={};
+ for(let k=27;k<=88;k++){const c=zs.filter(z=>k>=z.kLo&&k<=z.kHi);if(c.length)nm[k]=c.map(z=>sfN.shdr[z.sIdx].name).join(" ")}
+ let named=0;for(let k=35;k<=82;k++)if(nm[k]&&FAMS.some(f=>f.re.test(nm[k])))named++;
+ const info=named>=3;
+ for(const n of used){
+  const F=FAMOF[n];if(!F)continue;
+  const match=m=>nm[m]!==undefined&&(info?(F.re.test(nm[m])&&(!HSUB[n]||HSUB[n].test(nm[m]))):F.ns.includes(m));
+  if(info?match(n):nm[n]!==undefined)continue;
+  let best=null;for(let m=27;m<=88;m++){if(m!==n&&match(m)&&(best===null||Math.abs(m-n)<Math.abs(best-n)))best=m}
+  if(best!==null)map[n]=best;
+ }
+ return map;
+}
+function openDrm(){
+ if(busyRec())return;const t=T();if(t.kind!=="drum")return;
+ const cnt={};for(const sn of SECN)for(const v of (SEC[sn].tr[t.ch]||[]))cnt[v.n]=(cnt[v.n]||0)+1;
+ const used=Object.keys(cnt).map(Number).sort((a,b)=>a-b);
+ if(!used.length){status(t.name+" no tiene golpes grabados");return}
+ DR={t,used,map:{}};used.forEach(n=>DR.map[n]=n);drawDrm(0);$("drm").style.display="block";
+}
+function drawDrm(sc){
+ const box=$("drm"),t=DR.t;
+ let h='<b>Ajustar batería · '+t.name+'</b><div class="cpi">▶ para oír cada golpe. Con ◀ ▶ lo cambias a otra tecla (el cuadro amarillo es el que sonará). Aplica a todas las secciones.</div><div class="cpg">';
+ for(const n of DR.used){const m=DR.map[n];
+  h+='<div class="drr'+(m!==n?" ch":"")+'"><button class="b3" data-p="'+n+'">▶ '+(DRN[n]||"Nota "+n)+' <small>'+n+'</small></button><span>→</span><button class="b3 s" data-s="'+n+'" data-d="-1">◀</button><button class="b3" data-p="'+m+'">▶ '+(DRN[m]||"Nota "+m)+' <small>'+m+'</small></button><button class="b3 s" data-s="'+n+'" data-d="1">▶</button></div>'}
+ h+='</div><div class="cpg"><button class="b3 expb" data-a="auto">✨ Automático (según tu SF2)</button><button class="b3 expb" data-a="apply">✔ Aplicar cambios</button><button class="b3 expb" data-a="reset">Quitar cambios</button><button class="b3 expb" data-a="x">Cerrar</button></div>';
+ box.innerHTML=h;box.scrollTop=sc||0;
+}
+function hearDrum(n){if(!DR)return;if(liveDrum(DR.t,n,0,1,0)===false||!NAX.on)status("Para oírlo carga el SF2 y espera a que termine de cargar",true)}
+function applyDrm(){
+ if(busyRec())return;const t=DR.t,mp=DR.map,chg=DR.used.filter(n=>mp[n]!==n);
+ if(!chg.length){status("No cambiaste ninguna tecla");return}
+ if(mode!=="stop")stopAll(true);
+ SNAP=snapState();
+ for(const sn of SECN){const a=SEC[sn].tr[t.ch];if(!a||!a.length)continue;
+  const out=[],seen=new Map();
+  for(const v of a){const nv=mp[v.n]!==undefined?mp[v.n]:v.n,c=nv===v.n?v:{...v,n:nv},key=c.tick+":"+c.n,p=seen.get(key);
+   if(p){if((c.vel|0)>(p.vel|0))p.vel=c.vel;continue}seen.set(key,c);out.push(c)}
+  SEC[sn].tr[t.ch]=out}
+ const dv=t.dv||{},nd={};for(const k in dv){const n=+k;nd[mp[n]!==undefined?mp[n]:n]=dv[k]}t.dv=nd;
+ PEND=PEND.filter(p=>p.ch!==t.ch);
+ $("drm").style.display="none";DR=null;
+ afterEdit("Batería ajustada: "+chg.length+" golpe"+(chg.length>1?"s":"")+" movido"+(chg.length>1?"s":"")+" (↶ en ⧉ lo deshace)");
+}
+$("drm").onclick=e=>{
+ const b=e.target.closest("button");if(!b||!DR)return;const sc=$("drm").scrollTop;
+ if(b.dataset.p){hearDrum(+b.dataset.p);return}
+ if(b.dataset.s){const n=+b.dataset.s,m=Math.max(27,Math.min(88,DR.map[n]+(+b.dataset.d)));DR.map[n]=m;drawDrm(sc);hearDrum(m);return}
+ const a=b.dataset.a;
+ if(a==="auto"){DR.map=drumAuto(DR.t,DR.used);drawDrm(sc);const c=DR.used.filter(n=>DR.map[n]!==n).length;status(c?"Automático: "+c+" golpe"+(c>1?"s":"")+" cambiado"+(c>1?"s":"")+" (revísalos con ▶ y pulsa Aplicar)":(sfN?"Automático: todo coincide con tu SF2":"Carga un SF2 para usar el automático"))}
+ else if(a==="reset"){DR.used.forEach(n=>DR.map[n]=n);drawDrm(sc)}
+ else if(a==="apply")applyDrm();
+ else if(a==="x"){$("drm").style.display="none";DR=null}
 };
 /*EDIT-END*/
 
