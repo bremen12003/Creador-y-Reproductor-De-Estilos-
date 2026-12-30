@@ -959,15 +959,23 @@ function getMold(){if(MOLD)return MOLD;if(!BASE)BASE=parseMold(b64dec(BASE_STY).
 function drawExp(msg,det){$("expInfo").innerHTML=(msg?"<div style='margin-top:8px'>"+msg+"</div>":"")+(det?"<details style='margin-top:6px'><summary>Ver detalles</summary>"+det+"</details>":"")}
 try{const m=JSON.parse(localStorage.getItem("est_mold12")||"null");if(m&&m.b64){const u=b64dec(m.b64);MOLD=parseMold(u.buffer);moldName=m.name||"molde.sty"}}catch(e){MOLD=null}
 try{const n=localStorage.getItem("est_styname12");if(n)$("styName").value=n}catch(e){}
+/* Guardar: en el teléfono abre el selector de Android para elegir carpeta y nombre; si no está, descarga normal */
+async function saveBlob(bytes,name,mime){
+ const P=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.NativeAudio;
+ if(P&&typeof P.saveFile==="function"){
+  try{const r=await P.saveFile({name:name,mime:mime,data:b64enc(bytes)});return r&&r.ok?"ok":"cancel"}catch(e){}
+ }
+ const blob=new Blob([bytes],{type:mime}),url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},4000);return "ok";
+}
 $("expBtn").onclick=()=>{drawExp("");$("exp").style.display="block"};
 $("expX").onclick=()=>{$("exp").style.display="none"};
-$("expGo").onclick=()=>{
+$("expGo").onclick=async()=>{
  try{
   const nm=($("styName").value||"CUMBIA").replace(/[^A-Za-z0-9 _-]/g,"").trim().slice(0,20)||"CUMBIA";
   try{localStorage.setItem("est_styname12",nm)}catch(x){}
   const r=buildSty(getMold(),nm),v=verifySty(r.bytes,r);
-  const blob=new Blob([r.bytes],{type:"application/octet-stream"}),url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download=nm+".sty";document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},4000);
+  if(await saveBlob(r.bytes,nm+".sty","application/octet-stream")==="cancel"){drawExp("Guardado cancelado.");return}
   const muted=TRK.filter(t=>t.mute&&SECN.some(sn=>evs(t.ch,sn).length)).map(t=>t.name);
   drawExp("✓ <b>"+nm+".sty</b> guardado ("+v.notes+" notas, "+v.sections+" secciones)",
    "Secciones: "+r.sections.map(x=>x.name+" ("+x.bars+")").join(", ")+"<br>Voces: "+r.voices.join(" · ")+(MOLD?"<br>Molde: "+moldName:"<br>Molde: básico de la app")+
@@ -1026,11 +1034,11 @@ function buildKorg(){
  const file=[...ascii("MThd"),...u32(6),0,0,0,1,(D>>8)&255,D&255,...ascii("MTrk"),...u32(trk.length),...trk];
  return {bytes:Uint8Array.from(file),notes,secs,skipped,voices};
 }
-$("expKorg").onclick=()=>{
+$("expKorg").onclick=async()=>{
  try{
   const nm=($("styName").value||"CUMBIA").replace(/[^A-Za-z0-9 _-]/g,"").trim().slice(0,20)||"CUMBIA";
-  const r=buildKorg(),blob=new Blob([r.bytes],{type:"audio/midi"}),url=URL.createObjectURL(blob),a=document.createElement("a");
-  a.href=url;a.download=nm+".mid";document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url)},4000);
+  const r=buildKorg();
+  if(await saveBlob(r.bytes,nm+".mid","audio/midi")==="cancel"){drawExp("Guardado cancelado.");return}
   drawExp("✓ <b>"+nm+".mid</b> guardado para Korg ("+r.notes+" notas)<br>En la Pa: Style/Pad Record → Import SMF.",
    "Secciones: "+r.secs.join(", ")+(r.voices.length?"<br>Voces: "+r.voices.join(" · "):"")+(r.skipped.length?"<br>No exportadas: "+r.skipped.join(", "):""));
   status(nm+".mid exportado para Korg");

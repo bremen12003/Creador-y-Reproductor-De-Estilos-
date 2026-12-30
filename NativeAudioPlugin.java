@@ -1,6 +1,12 @@
 package PACKAGE_PLACEHOLDER;
 
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.util.Base64;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
+import java.io.OutputStream;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -247,6 +253,46 @@ public class NativeAudioPlugin extends Plugin {
   protected void handleOnPause() {
     super.handleOnPause();
     if (eng != null) eng.stop();
+  }
+
+  /* Guardar un archivo donde la persona quiera (selector de Android). JS manda name, mime y data (base64). */
+  @PluginMethod
+  public void saveFile(PluginCall call) {
+    try {
+      String name = call.getString("name", "estilo.bin");
+      String mime = call.getString("mime", "application/octet-stream");
+      if (call.getString("data") == null) { call.reject("sin datos"); return; }
+      Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+      it.addCategory(Intent.CATEGORY_OPENABLE);
+      it.setType(mime);
+      it.putExtra(Intent.EXTRA_TITLE, name);
+      startActivityForResult(call, it, "saveFileResult");
+    } catch (Exception e) {
+      call.reject(String.valueOf(e.getMessage()));
+    }
+  }
+
+  @ActivityCallback
+  private void saveFileResult(PluginCall call, ActivityResult result) {
+    if (call == null) return;
+    JSObject o = new JSObject();
+    try {
+      if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+        o.put("ok", false);
+        call.resolve(o);
+        return;
+      }
+      Uri u = result.getData().getData();
+      byte[] b = Base64.decode(call.getString("data"), Base64.DEFAULT);
+      OutputStream os = getContext().getContentResolver().openOutputStream(u);
+      if (os == null) { call.reject("no se pudo abrir el archivo"); return; }
+      os.write(b);
+      os.close();
+      o.put("ok", true);
+      call.resolve(o);
+    } catch (Exception e) {
+      call.reject(String.valueOf(e.getMessage()));
+    }
   }
 
   @Override
