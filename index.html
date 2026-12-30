@@ -1041,7 +1041,7 @@ $("expKorg").onclick=async()=>{
  try{
   const nm=($("styName").value||"CUMBIA").replace(/[^A-Za-z0-9 _-]/g,"").trim().slice(0,20)||"CUMBIA";
   const r=buildKorg();
-  if(await saveBlob(r.bytes,nm+".mid","audio/midi")==="cancel"){drawExp("Guardado cancelado.");return}
+  if(await saveBlob(r.bytes,nm+".mid","application/octet-stream")==="cancel"){drawExp("Guardado cancelado.");return}
   drawExp("✓ <b>"+nm+".mid</b> guardado para Korg ("+r.notes+" notas)<br>En la Pa: Style/Pad Record → Import SMF.",
    "Secciones: "+r.secs.join(", ")+(r.voices.length?"<br>Voces: "+r.voices.join(" · "):"")+(r.skipped.length?"<br>No exportadas: "+r.skipped.join(", "):""));
   status(nm+".mid exportado para Korg");
