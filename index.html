@@ -132,7 +132,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
   <div id="drm"></div>
   <div id="exp"><b>Estilos</b>
   <div class="expr"><input id="styName" value="CUMBIA" maxlength="20" aria-label="Nombre del estilo" style="height:44px"></div>
-  <div class="expr"><label class="b3 expb" for="styFile" style="height:48px">📂 Cargar estilo (Yamaha .sty · Korg .mid)</label><input type="file" id="styFile" multiple accept=".sty,.mid,.midi,.STY,.MID" style="display:none"></div>
+  <div class="expr"><label class="b3 expb" for="styFile" style="height:48px">📂 Cargar estilo (Yamaha .sty · Korg .STY o .mid)</label><input type="file" id="styFile" multiple accept=".sty,.mid,.midi,.STY,.MID" style="display:none"></div>
   <div class="expr"><button class="b3 expb" id="expGo" style="height:48px">💾 Guardar Yamaha</button><button class="b3 expb" id="expKorg" style="height:48px">💾 Guardar Korg</button></div>
   <div class="expr"><button class="b3 expb" id="expX">Cerrar</button></div>
   <div id="expInfo"></div>
@@ -947,7 +947,7 @@ function verifySty(bytes,exp){
  while(pos+8<=a.length){const t=tg(pos),l=dv.getUint32(pos+4);
   if(t==="CASM"){let p=pos+8;const e=pos+8+l;while(p+8<=e){if(tg(p)==="CSEG"){casmSecs++;const cl=dv.getUint32(p+4);let q=p+8;while(q+8<=p+8+cl){const tt=tg(q);if(tt==="Ctab"||tt==="Ctb2")nTab++;else if(tt==="Cntt")nCntt++;q+=8+dv.getUint32(q+4)}}p+=8+dv.getUint32(p+4)}}
   pos+=8+l}
- if(nCntt&&nCntt!==nTab)throw new Error("Revisión: hay "+nTab+" tablas de canal y "+nCntt+" Cntt");
+ if(nCntt>nTab)throw new Error("Revisión: hay "+nTab+" tablas de canal y "+nCntt+" Cntt");   /* los estilos convertidos traen Cntt solo en bajo y acordes: está bien */
  if(casmSecs!==exp.sections.length)throw new Error("Revisión: el CASM trae "+casmSecs+" secciones y se esperaban "+exp.sections.length);
  return {notes:on,sections:marks.length,casm:casmSecs,cntt:nCntt};
 }
@@ -1332,9 +1332,151 @@ function readKorgFiles(items){
  if(!Object.keys(R.secs).length)throw new Error("No encontré secciones con notas en los canales 9-16 (nombra los archivos como V1, V2, Fil1, Int1, End1…)");
  return R;
 }
+/* ---------- Lector de estilos nativos Korg (.STY, bloques OC31): módulo nuevo, no toca lo demás ---------- */
+/* OC31: bloque = [u32 BE largo]['OC31'][u32 LE tamaño][flujo]; el largo cuenta desde la marca OC31. Termina con 01 00 00 + XOR de la salida. */
+function oc31(src,size){
+ const out=new Uint8Array(size);let ip=0,op=0;const n=src.length;
+ const b=()=>{if(ip>=n)throw new Error("fin de entrada");return src[ip++]};
+ const lit=c=>{if(ip+c>n||op+c>size)throw new Error("literal fuera de rango");out.set(src.subarray(ip,ip+c),op);op+=c;ip+=c};
+ const cp=(d,l)=>{if(d<1||d>op||op+l>size)throw new Error("copia fuera de rango");for(let i=0;i<l;i++){out[op]=out[op-d];op++}};
+ for(;;){
+  const t=b();
+  if(t<16){let c;
+   if(t===0)c=18+b();else if(t===1){c=(b()<<8)|b();if(c===0){if(op!==size)throw new Error("tamaño no coincide");return out}}else c=t+2;
+   lit(c);continue}
+  let d,l,st;
+  if(t>=64){const x=b();d=(x>>2)+((t&31)<<6)+1;l=(t>>5)+1;st=x&3}
+  else if(t>=32){let a=t&31;l=a===0?34+b():a===1?((b()<<8)|b()):a+2;const c2=b(),x=b();d=(((c2<<8)|x)>>2)+1;st=x&3}
+  else{let a=t&7;l=a===0?10+b():a===1?((b()<<8)|b()):a+2;const c2=b(),x=b();d=0x4001+((t&8)<<11)+(c2<<6)+(x>>2);st=x&3}
+  cp(d,l);if(st)lit(st);
+ }
+}
+function ksBlocks(a){
+ const r=[];
+ for(let i=4;i+8<a.length;i++){
+  if(a[i]===0x4f&&a[i+1]===0x43&&a[i+2]===0x33&&a[i+3]===0x31){
+   const ln=((a[i-4]<<24)|(a[i-3]<<16)|(a[i-2]<<8)|a[i-1])>>>0,sz=(a[i+4]|(a[i+5]<<8)|(a[i+6]<<16)|(a[i+7]<<24))>>>0;
+   if(ln>8&&i+ln<=a.length&&sz>0&&sz<8e6){r.push({o:i,ln,sz});i+=3}
+  }
+ }
+ return r}
+/* Eventos de una pista (lectura descrita por el usuario: nota, velocidad con bit alto, tipo, espera de 7 bits; avisos 0x80-0x8F) */
+function ksVar(d,p){let v=0,sh=0;for(;;){if(p>=d.length)throw new Error("fin");const b=d[p++];v+=(b&127)*Math.pow(2,sh);sh+=7;if(b<128)return [v,p]}}
+function ksTrack(d,p){
+ const ev=[];let last=1,t=0;
+ if(d[p]<=4&&d[p+2]===0x41&&d[p+3]>=1&&d[p+3]<=15)p+=4;   /* prefijo de 4 bytes (xx yy 41 nn) que traen algunas pistas */
+ for(;;){
+  if(p+3>d.length)return {ev,end:p,err:"fin del bloque"};
+  if(d[p]===0x2f&&d[p+1]===0&&d[p+2]===0)return {ev,end:p,err:null};
+  const b=d[p],pv=ev.length?ev[ev.length-1]:null;
+  try{
+  if(b>=0x80&&pv&&pv.ty!=="a"&&last>=3&&d[p+1]===last&&(b>=0x90||pv.ty===last)){ev.push({ty:last,t,n:pv.n,v:b&127,w:0});p+=2;continue}
+  if(b>=0x90&&pv&&pv.ty!=="a"){
+   const n=pv.n,c=d[p+1];let ty,w,q;
+   if(c>=0x81&&c<=0x8f){ty=c&15;[w,q]=ksVar(d,p+2)}else if(c>=1&&c<=15){ty=c;w=0;q=p+2}else{ty=last;[w,q]=ksVar(d,p+1)}
+   last=ty;ev.push({ty,t,n,v:b&127,w});t+=w;p=q;continue}
+  if(b>=0x80&&b<=0x8f){let w,q;if(b===0x80)[w,q]=ksVar(d,p+2);else [w,q]=ksVar(d,p+1);ev.push({ty:"a",t,w});t+=w;p=q;continue}
+  const n=b,vb=d[p+1],c=d[p+2];let vel,ty,w,q;
+  if(vb<0x80&&(n<=2||(c>=1&&c<=15)||(c>=0x81&&c<=0x8f)))vel=vb;else if(vb<0x80)return {ev,end:p,err:"velocidad sin bit alto en el byte "+(p+1)};else vel=vb&127;
+  if(c>=0x81&&c<=0x8f){ty=c&15;[w,q]=ksVar(d,p+3)}else if(c>=1&&c<=15){ty=c;w=0;q=p+3}else{ty=last;[w,q]=ksVar(d,p+2)}
+  last=ty;ev.push({ty,t,n,v:vel,w});t+=w;p=q;
+  }catch(x){return {ev,end:p,err:"fin inesperado en el byte "+p}}
+ }
+}
+/* Cabecera de pista tras 2F 00 00: tipo(s), 08 00 00, A(2) 00 00 B(2) 00 00 */
+function ksHdr(d,p){
+ let i=-1;for(let k=p;k<p+12&&k+3<=d.length;k++)if(d[k]===8&&d[k+1]===0&&d[k+2]===0){i=k;break}
+ if(i<0)return null;const q=i+3;
+ if(d[q+2]||d[q+3]||d[q+6]||d[q+7])return null;
+ return q+8}
+function ksFirst(d,e1){   /* inicio de los eventos de la 1.ª pista: el último encabezado completo antes del primer 2F 00 00 */
+ let best=-1;
+ for(let i=0;i<e1;i++){
+  let k=i,nk=0;while(k<e1&&nk<4&&d[k]>=1&&d[k]<=15){k++;nk++}
+  if(!nk)continue;let z=0;while(z<2&&d[k+z]===0)z++;if(!z)continue;k+=z;
+  if(d[k]===8&&d[k+1]===0&&d[k+2]===0&&!d[k+5]&&!d[k+6]&&!d[k+9]&&!d[k+10]){const end=k+11;if(end<=e1)best=end}
+ }
+ return best}
+function ksTracks(d){
+ let e1=-1;for(let i=0;i+3<=d.length;i++)if(d[i]===0x2f&&!d[i+1]&&!d[i+2]){e1=i;break}
+ if(e1<0)return {tr:[],err:"sin pistas"};
+ const f=ksFirst(d,e1);if(f<0)return {tr:[],err:"no encontré la cabecera de la pista 1"};
+ const tr=[];let r=ksTrack(d,f);
+ if(r.err)return {tr,err:r.err,pos:r.end};
+ tr.push({ev:r.ev,start:f});let p=r.end+3;
+ while(p<d.length-20){
+  const q=ksHdr(d,p);if(q===null)break;
+  let ev,end;
+  if(d[q]===0&&d[q+1]===6&&d[q+3]===0x80&&d[q+4]===9&&d[q+5]===0x2f){ev=[];end=q+5}
+  else if(d[q]===0x2f&&!d[q+1]&&!d[q+2]){ev=[];end=q}
+  else{r=ksTrack(d,q);if(r.err)return {tr,err:r.err,pos:r.end};ev=r.ev;end=r.end}
+  tr.push({ev,start:q});p=end+3;
+ }
+ return {tr,err:null}}
+function ksName(d){const n=d[16];if(!(n>0&&n<40))return null;let s="";for(let i=0;i<n;i++){const c=d[17+i];if(c<32||c>126)return null;s+=String.fromCharCode(c)}return s}
+/* Lee todos los estilos de un .STY (set o favorito): [{name, nt, blk, err, pos, d}] */
+function ksList(buf){
+ const a=new Uint8Array(buf),out=[];
+ if(!(a[0]===1&&a[1]===0&&a[2]===1&&a[3]===0x14))throw new Error("No es un .STY nativo de Korg");
+ const bl=ksBlocks(a);let ok=0;
+ for(const b of bl){
+  let d;try{d=oc31(a.subarray(b.o+8,b.o+b.ln),b.sz);ok++}catch(x){continue}
+  const nm=ksName(d);if(!nm)continue;
+  let r;try{r=ksTracks(d)}catch(x){r={tr:[],err:String(x.message||x)}}
+  out.push({name:nm,nt:r.tr.length,tr:r.tr,err:r.err,pos:r.pos,size:d.length});
+ }
+ if(!out.length)throw new Error("No encontré estilos legibles ("+ok+" de "+bl.length+" bloques abrieron)");
+ return out}
+/* Pistas 1-8 del estilo → «Main A» de la app. Tiempo del Korg: 256 por negra. En cada pista el 1.er golpe de una nota la prende y el siguiente la apaga. */
+const KS_MAP=[8,9,9,9,10,11,12,14];
+function ksToR(st,bars){
+ const R={bpm:null,name:st.name,secs:{},skipped:[],cut:[],voices:{},notes:0,meter:"4/4"};
+ const lt=bars*METERS["4/4"].bq*PPQ,k=PPQ/256,tr={};
+ st.tr.slice(0,8).forEach((trk,i)=>{
+  const oc=KS_MAP[i],T=trkOf(oc),drum=T.kind==="drum",open={};let tmax=0;
+  for(const e of trk.ev)if(e.ty!=="a"&&e.t+e.w>tmax)tmax=e.t+e.w;
+  const put=(n,t0,v,t1)=>{const tk=Math.round(t0*k);if(tk>=lt)return;(tr[oc]=tr[oc]||[]).push({tick:tk,raw:tk,n,vel:v,dur:drum?0:Math.max(12,Math.min(lt-tk,Math.round((t1-t0)*k)))});R.notes++};
+  for(const e of trk.ev){
+   if(e.ty==="a"||e.ty>=10||e.n<=2)continue;
+   const o=open[e.n];
+   if(!o)open[e.n]={t:e.t,v:Math.max(1,e.v)};else{put(e.n,o.t,o.v,e.t);delete open[e.n]}
+  }
+  for(const n in open)put(+n,open[n].t,open[n].v,tmax);
+ });
+ for(const c in tr)tr[c].sort((x,y)=>x.tick-y.tick||x.n-y.n);
+ R.secs["Main A"]={bars,tr};return R}
+let KSL=null,KSF="";
+function ksPanel(){
+ let p=$("kst");
+ if(!p){p=document.createElement("div");p.id="kst";p.style.cssText="position:fixed;inset:0;z-index:60;background:#000c;display:none;overflow:auto;padding:12px";document.body.appendChild(p)}
+ return p}
+function ksShow(){
+ const p=ksPanel();
+ p.innerHTML="<div style='max-width:520px;margin:0 auto;background:var(--bg,#161616);border-radius:14px;padding:12px'><b>🎹 "+KSF+"</b><div style='margin:6px 0;font-size:13px'>Elige un estilo. Se cargan las pistas 1 a 8 como «Main A» y suenan con tu SF2.</div>"+
+ "<div class='expr'><label style='font-size:13px'>Compases a cargar&nbsp;</label><select id='ksBars' style='height:40px'><option>2</option><option selected>4</option><option>6</option><option>8</option></select></div><div id='ksL'></div>"+
+ "<div class='expr'><button class='b3 expb' id='ksX'>Cerrar</button></div></div>";
+ const L=p.querySelector("#ksL");
+ KSL.forEach((s,i)=>{const b=document.createElement("button");b.className="b3 expb";b.style.cssText="height:48px;width:100%;margin:4px 0;text-align:left";
+  b.innerHTML="<b>"+s.name.replace(/</g,"&lt;")+"</b> · "+s.nt+" pistas"+(s.nt<8?" <span style='color:var(--org)'>(solo "+s.nt+" legibles)</span>":"");
+  b.onclick=()=>ksPick(i);L.appendChild(b)});
+ p.querySelector("#ksX").onclick=()=>{p.style.display="none"};p.style.display="block"}
+async function ksPick(i){
+ const s=KSL[i],bars=+$("ksBars").value;
+ try{
+  if(s.nt<1)throw new Error("no pude leer ninguna pista (byte "+s.pos+" del bloque de "+s.size+": "+s.err+")");
+  const R=ksToR(s,bars),r=await applyStyle(R,s.name+" (Korg)",null,null);
+  if(!r)return;ksPanel().style.display="none";
+  const aviso=s.nt<8?"<br><span style='color:var(--org)'>Solo se pudieron leer "+s.nt+" pistas: se detuvo en el byte "+s.pos+" ("+s.err+")</span>":"";
+  drawExp("✓ <b>"+s.name+"</b> (Korg) cargado: pistas 1–8 en «Main A», "+r.notes+" notas, "+bars+" compases"+(r.sf?"":"<br>Falta cargar el SF2 para escucharlo.")+aviso,(r.sf?"Voces: "+r.vtxt.join(" · "):""));
+  status(s.name+" cargado: "+r.notes+" notas")
+ }catch(err){console.error(err);status("No se pudo cargar: "+(err.message||err),true)}}
+async function loadKorgSty(file){
+ const buf=await file.arrayBuffer();KSL=ksList(buf);KSF=file.name;ksShow()}
+
 $("styFile").onchange=async e=>{
  const files=[...e.target.files];e.target.value="";if(!files.length)return;
  try{
+  if(files.length===1){const h=new Uint8Array(await files[0].slice(0,4).arrayBuffer());if(h[0]===1&&h[1]===0&&h[2]===1&&h[3]===0x14){await loadKorgSty(files[0]);return}}
   const isY=files.length===1&&/\.sty$/i.test(files[0].name);
   let r,label;
   if(isY){r=await importSty(files[0]);label=files[0].name}
